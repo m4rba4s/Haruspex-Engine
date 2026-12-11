@@ -21,6 +21,7 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
     from .dns_audit import run_dns_audit
     from .fuzzing import run_fuzzing
     from .tls_audit import run_tls_audit
+    from .waf_assessment import run_waf_assessment
     from .web_audit import run_web_audit
 
     existing = {module.name: module for module in available_modules(context)}
@@ -53,6 +54,10 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
                 )
                 if module is not None
             ),
+        ),
+        ExecutionPhase(
+            "waf-assessment",
+            (ScanModule("waf-assessment", "standard", None, False, run_waf_assessment),),
         ),
         ExecutionPhase(
             "enrichment",

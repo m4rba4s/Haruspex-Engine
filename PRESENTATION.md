@@ -23,6 +23,7 @@ flowchart LR
 ## Engineering controls
 
 - **Universal discovery:** phased TLS/DNS/cloud/web/fuzz modules share scope-filtered domains, IPs, URLs, buckets, and WAF signals.
+- **WAF exposure assessment:** active-only payload evidence distinguishes blocked probes from potential detection gaps and gives Blue Teams concrete remediations without stealth or masking.
 - **Resilience:** atomic checkpoints and `--resume` continue interrupted engagements without repeating completed modules.
 - **Scope:** exact domains, suffixes, IP/CIDR, real endpoint preflight, discovery filtering.
 - **Execution:** absolute binary paths, SHA-256 provenance, no shell, minimal environment.

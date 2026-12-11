@@ -1,7 +1,7 @@
 # Validation Record
 
 Validation date: 2026-12-11  
-Release: ScopeScan 2.0.0 — Universal assessment pipeline
+Release: ScopeScan 2.1.0 — Universal assessment pipeline with WAF exposure assessment
 
 ## Automated quality gate
 
@@ -14,12 +14,12 @@ Command: `make verify`
 | mypy | Passed, zero errors in 20 source files |
 | Bandit | Passed, zero findings |
 | Custom sink/SAST audit | Zero dangerous sinks; 5 reviewed diagnostic TLS warnings documented in `SECURITY.md` |
-| Semgrep | Passed: 205 Python/security/OWASP/CWE rules on 20 files, zero findings |
+| Semgrep | Passed: 205 Python/security/OWASP/CWE rules on 21 files, zero findings |
 | pip-audit | Passed: no known vulnerabilities in the installed verification environment |
-| Unit/integration/adversarial tests | **383/383 passed** |
+| Unit/integration/adversarial tests | **386/386 passed** |
 | Stress tests | Parallel commands, parallel timeout kills, concurrent same-target scans, atomic report races, 1,000-module report |
 | Branch coverage | **88% overall**, 99% DNS audit, 97% web audit and core modules |
-| Wheel build | `scope_scan-2.0.0-py3-none-any.whl` built successfully |
+| Wheel build | `scope_scan-2.1.0-py3-none-any.whl` built successfully |
 | Git whitespace validation | `git diff --check` passed |
 
 Private SAST evidence: `reports/security/`.
@@ -52,6 +52,10 @@ Verified evidence:
 Final integration report:
 
 `/tmp/opencode/scope-scan-reports/20261211T101647.772154Z_172.17.0.2_dbd15cdc58843983/report.html`
+
+## WAF exposure assessment validation
+
+Three tests verify active opt-in, blocked/challenge classification, and potential-gap reporting. The payload suite emits four assessments with `evasion_or_masking_used=false`, classifies accepted payloads as potential detection gaps requiring manual validation, and promotes them to high-priority findings. Semgrep and Bandit remain clean after integration.
 
 ## Resume validation
 

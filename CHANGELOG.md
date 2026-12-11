@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0 — WAF exposure assessment
+
+- Added opt-in WAF payload assessments for SQL injection, XSS, traversal, and template expressions with evidence and Blue Team remediation.
+- Added high-priority potential detection-gap findings without stealth, masking, encoding evasion, or bypass automation.
+- Added explicit authorized-use and contributor-responsibility documentation.
+
 ## 2.0.0 — Universal assessment pipeline
 
 - Added phased orchestration with a thread-safe scope-enforcing `DiscoveryStore` and inter-module domain/IP/URL exchange.

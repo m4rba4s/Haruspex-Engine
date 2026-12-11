@@ -2,12 +2,19 @@
 
 ScopeScan is a modular, scope-limited TCP/DNS/HTTP/TLS assessment runner for authorized security work. It provides an interactive menu and a non-interactive CLI, runs independent modules concurrently, enforces per-module timeouts, and produces JSON plus self-contained HTML reports.
 
+## Authorized Use and Responsibility
+
+**Use ScopeScan only on systems you own or have explicit written authorization to assess.** The author and contributors are not responsible for misuse, damage, service disruption, data loss, legal consequences, or actions taken by operators. You are solely responsible for target selection, authorization, scope, request rate, active checks, and protection of resulting artifacts.
+
+The WAF assessment module exists for authorized purple-team validation: it documents detection gaps and remediation opportunities without stealth, masking, encoding evasion, or bypass automation. Active payload probes run only with `--active` and remain constrained by scope, timeouts, request budgets, and adaptive blocking.
+
 ## Capabilities
 
 - Phased discovery with inter-module domain/IP/URL exchange and atomic `--resume` checkpoints.
 - CT/TLS SAN/CN, validity/chain/legacy protocol, deep DNS/SPF/DMARC/AXFR, and dangling-CNAME audits.
 - Non-destructive AWS/GCS/Azure/DigitalOcean/R2 bucket discovery with verified public-listing classification.
 - WAF/CDN fingerprinting, adaptive request budgets, multi-port posture, CORS/CSP/HSTS, robots/sitemap, and JS/API/secret mining.
+- Opt-in WAF exposure assessment with payload evidence, potential detection-gap prioritization, and concrete Blue Team remediations.
 - Pinned SecLists downloads with SHA-256 integrity, wildcard-aware DNS/VHost fuzzing, and calibrated soft-404 directory/backup discovery.
 - Exact-domain, subdomain-suffix, IP, and CIDR allowlists.
 - `quick`, `standard`, and `deep` profiles.
@@ -103,6 +110,10 @@ Put the built executable on `PATH` under the name `oniux`. The installer pins up
 | `deep` | Standard modules and nmap all TCP ports with `default` scripts excluding `external` and `broadcast` categories. Nuclei HTTP/HTTPS and Nikto are skipped unless `--active` is explicitly supplied |
 
 External modules have exact process-group timeouts; built-in modules use bounded resolver subprocesses and monotonic socket budgets. `--workers` is limited to 1–4 and defaults to 2. The default module timeout is 600 seconds. Nuclei has a separate 1800-second budget because thousands of templates can legitimately require a long run; tune it with `--nuclei-timeout` and `--nuclei-rate` (default 25 requests/second). `--max-artifact-mb` limits each output file to 64 MiB by default. Active Nuclei runs low/medium/high/critical templates, excludes `dos`, `fuzz`, and `intrusive` tags plus multi-step workflows, disables template redirects, and disables Interactsh callbacks. Active Nikto uses its full lab-oriented test database and can attempt state-changing or default-credential checks; keep it restricted to the intended test environment.
+
+## WAF exposure assessment
+
+With `--active`, `waf-assessment` runs four bounded payload probes for SQL injection, reflected XSS, path traversal, and template expressions. Each record contains HTTP status, WAF detection state, severity, evidence, and a Blue Team recommendation. A `200` response is labelled as a **potential detection gap requiring manual validation**, not as a confirmed bypass. No stealth, masking, encoding evasion, proxy rotation, or bypass techniques are used.
 
 ## Prioritized findings
 

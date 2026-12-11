@@ -20,6 +20,7 @@ scope_scanner/
 ├── tls_audit.py       # CT, SAN/CN, chain/legacy TLS, origin correlation
 ├── cloud_audit.py     # Non-destructive multi-cloud storage audit
 ├── web_audit.py       # WAF, adaptive transport, web posture, JS mining
+├── waf_assessment.py  # Opt-in payload evidence and defensive gap analysis
 ├── wordlists.py       # Pinned SecLists cache and integrity manifest
 ├── fuzzing.py         # Wildcard DNS, VHost, soft-404 calibrated content fuzz
 ├── findings.py        # Severity normalization, deduplication, prioritization
@@ -49,7 +50,7 @@ Every module returns status, timing, command metadata, summary/error, structured
 ### `ExecutionPhase`
 
 ```text
-discovery -> web-services -> enrichment -> fuzzing -> active
+discovery -> web-services -> waf-assessment -> enrichment -> fuzzing -> active
 ```
 
 The runner executes modules concurrently only inside a phase. Knowledge commits happen between phases, avoiding races and implicit module dependencies.
@@ -64,5 +65,6 @@ The checkpoint contains schema version, target, scope SHA-256, completed module 
 - Bucket probes use GET/HEAD only. A 200 response is not called a public listing unless a supported listing document is present.
 - Cloudflare account IDs are accepted only when observed in fetched content.
 - Adaptive transport reduces request rate, applies bounded jitter, handles Retry-After, and stops at request/WAF budgets; it does not implement stealth bypass.
+- WAF payload assessments are active-only and label accepted payloads as potential detection gaps requiring manual validation, never as confirmed bypasses.
 - Sensitive file and JavaScript findings contain hashes and evidence metadata, never inline secrets.
 - External categories/broadcast Nmap scripts, Nuclei redirects, multi-step workflows, and out-of-scope discoveries are excluded.
