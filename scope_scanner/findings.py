@@ -818,6 +818,16 @@ def _universal_findings(source: str, data: dict[str, Any], active: bool = False)
                     f"{text(item.get('probe'))} returned HTTP {text(item.get('status'), 'unknown')}",
                     "waf-normalization-gap",
                 )
+    elif source == "network-assessment":
+        comparison = data.get("comparison", {})
+        if comparison.get("severity") == "high":
+            add(
+                "high",
+                "Inconsistent anonymity-network enforcement",
+                f"Direct HTTP {text(data.get('direct', {}).get('status'))}, "
+                f"oniux HTTP {text(data.get('onion', {}).get('status'))} — {text(comparison.get('assessment'))}",
+                "network-enforcement-gap",
+            )
     elif source == "fuzzing":
         for item in records("directories"):
             add(
@@ -929,8 +939,14 @@ def collect_findings(
         elif name == "http":
             candidates.extend(_http_findings(data, active))
         elif name in {
-            "dns-audit", "tls-audit", "cloud-audit", "web-audit",
-            "waf-assessment", "waf-variants", "fuzzing",
+            "dns-audit",
+            "tls-audit",
+            "cloud-audit",
+            "web-audit",
+            "waf-assessment",
+            "waf-variants",
+            "network-assessment",
+            "fuzzing",
         }:
             candidates.extend(_universal_findings(name, data, active))
 

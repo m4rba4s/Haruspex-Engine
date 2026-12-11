@@ -117,6 +117,10 @@ With `--active`, `waf-assessment` runs four bounded payload probes for SQL injec
 
 `waf-variants` adds nine normalization variants per family: raw, mixed case, URL encoding, double URL encoding, tab whitespace, inline comments, parameter pollution, JSON body, and form body. These variants show whether WAF rules normalize input consistently before matching and give Blue Teams direct evidence for normalization fixes.
 
+## Anonymity network assessment
+
+With `--active` and `--transport direct`, `network-assessment` sends the same bounded SQLi probe directly and through oniux. It records whether the WAF challenges Tor exits, allows them, or applies inconsistent enforcement. This validates reputation controls and telemetry without IP spoofing, proxy chains, source rotation, or stealth automation.
+
 ## Prioritized findings
 
 After module execution, ScopeScan prints a short severity-sorted list of the most actionable results. ANSI colors follow severity and can be disabled with `--no-color` or the `NO_COLOR` environment variable. `--findings-limit` defaults to 12 and accepts 1–100. The same findings appear in JSON and as colored cards in `report.html`, with source, evidence, category, and remediation. Open ports are labelled as exposure observations rather than confirmed vulnerabilities.

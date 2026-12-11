@@ -7,6 +7,7 @@ from typing import Any
 from .checkpoint import CheckpointStore
 from .models import ModuleResult
 from .modules import ScanContext, ScanModule, available_modules, execute_module
+from .network_assessment import run_network_assessment
 from .runner import terminate_active_processes
 
 
@@ -62,6 +63,10 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
                 ScanModule("waf-assessment", "standard", None, False, run_waf_assessment),
                 ScanModule("waf-variants", "standard", None, False, run_waf_variants),
             ),
+        ),
+        ExecutionPhase(
+            "network-assessment",
+            (ScanModule("network-assessment", "standard", "oniux", False, run_network_assessment),),
         ),
         ExecutionPhase(
             "enrichment",

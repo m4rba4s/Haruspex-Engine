@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0 — Anonymity network assessment
+
+- Added direct-versus-oniux comparison for WAF/reputation enforcement, including inconsistent enforcement findings.
+- Added scoped active-only network-layer assessment with no IP spoofing, proxy chains, or source rotation.
+
 ## 2.2.0 — WAF normalization coverage
 
 - Added active WAF normalization variants for raw, mixed-case, URL/double encoding, whitespace, inline comments, parameter pollution, JSON, and form bodies.

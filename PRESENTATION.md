@@ -25,6 +25,7 @@ flowchart LR
 - **Universal discovery:** phased TLS/DNS/cloud/web/fuzz modules share scope-filtered domains, IPs, URLs, buckets, and WAF signals.
 - **WAF exposure assessment:** active-only payload evidence distinguishes blocked probes from potential detection gaps and gives Blue Teams concrete remediations without stealth or masking.
 - **Normalization coverage:** nine controlled variants per payload family expose inconsistent decoding, parameter merging, JSON/form handling, and comment/whitespace filtering.
+- **Anonymity assessment:** direct-versus-oniux comparison demonstrates whether reputation controls and WAF telemetry respond consistently to Tor traffic.
 - **Resilience:** atomic checkpoints and `--resume` continue interrupted engagements without repeating completed modules.
 - **Scope:** exact domains, suffixes, IP/CIDR, real endpoint preflight, discovery filtering.
 - **Execution:** absolute binary paths, SHA-256 provenance, no shell, minimal environment.
