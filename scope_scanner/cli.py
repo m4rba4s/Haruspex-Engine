@@ -426,8 +426,9 @@ def main(argv: list[str] | None = None) -> int:
     generated_files = {name: name for name in artifact_names if (output_dir / name).is_file()}
     result_payloads = [result.to_dict() for result in results]
     discovery_snapshot = discoveries.snapshot()
-    prioritized_findings = collect_findings(result_payloads, active=args.active, limit=args.findings_limit)
-    finding_counts = summarize_findings(prioritized_findings)
+    all_findings = collect_findings(result_payloads, active=args.active, limit=None)
+    prioritized_findings = all_findings[: args.findings_limit]
+    finding_counts = summarize_findings(all_findings)
     use_color = not args.no_color and sys.stdout.isatty() and "NO_COLOR" not in os.environ
     report = {
         "metadata": {
@@ -458,7 +459,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         "summary": {status: counts.get(status, 0) for status in ("success", "error", "timeout", "skipped")},
         "findings_summary": finding_counts,
-        "findings": prioritized_findings,
+        "findings": all_findings,
         "discoveries": discovery_snapshot[:5000],
         "discoveries_truncated": len(discovery_snapshot) > 5000,
         "results": result_payloads,
@@ -466,14 +467,16 @@ def main(argv: list[str] | None = None) -> int:
     }
     analysis = generate_analysis(
         target,
-        prioritized_findings,
+        all_findings,
         discovery_snapshot[:5000],
         output_dir,
         team=args.team,
     )
     report.update(analysis)
     generated_files.update(analysis["detection_files"])
-    generated_files.update(analysis["evidence_graph_files"])
+    generated_files.update(
+        {f"evidence_graph_{name}": relative for name, relative in analysis["evidence_graph_files"].items()}
+    )
     if args.compare:
         baseline = _load_json_report(args.compare)
         comparison = compare_reports(baseline, report)
@@ -481,7 +484,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ScopeError("Regression comparison did not produce a report mapping")
         report["regression"] = comparison
         regression_paths = write_regression_report(comparison, output_dir)
-        generated_files.update({key: path.name for key, path in regression_paths.items()})
+        generated_files.update({f"regression_{key}": path.name for key, path in regression_paths.items()})
     paths = write_reports(report, output_dir)
     print(format_terminal_findings(prioritized_findings, use_color=use_color))
     print(f"JSON report: {paths['json']}")

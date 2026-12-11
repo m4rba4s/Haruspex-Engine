@@ -112,10 +112,11 @@ def run_apt_simulation(context: ScanContext) -> ModuleResult:
         result.finish("skipped", summary="APT temporal simulation requires explicit --active")
         return result
     count = {"quick": 6, "standard": 12, "deep": 24}[context.profile]
-    policy = AdaptivePolicy(base_delay=0, jitter=0, max_requests=count + 2)
     url = f"https://{format_url_host(context.target)}/health"
     observations = []
     for profile in PROFILES:
+        # Each timing experiment receives its own bounded request budget.
+        policy = AdaptivePolicy(base_delay=0, jitter=0, max_requests=count + 2)
         schedule = generate_schedule(profile, count)
         intervals = []
         statuses = []
@@ -134,6 +135,7 @@ def run_apt_simulation(context: ScanContext) -> ModuleResult:
                 "description": PROFILES[profile].description,
                 "statuses": statuses,
                 "blocked": sum(status in {403, 406, 429} for status in statuses),
+                "requests_made": policy.requests,
                 "metrics": metrics,
             }
         )

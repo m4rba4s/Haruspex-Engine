@@ -39,16 +39,40 @@ class AptSimulationTests(unittest.TestCase):
             discoveries=DiscoveryStore(scope),
             active=True,
         )
+
+        def successful_get(_url, _context, policy, _timeout):
+            policy.before_request()
+            return {"status": 200, "headers": {}, "body": b""}
+
         with (
             patch("scope_scanner.apt_simulation.time.sleep", return_value=None),
-            patch("scope_scanner.apt_simulation._safe_get", return_value={"status": 200, "headers": {}, "body": b""}),
+            patch("scope_scanner.apt_simulation._safe_get", side_effect=successful_get),
         ):
             result = run_apt_simulation(context)
         self.assertEqual(len(result.data["observations"]), 4)
+        for observation in result.data["observations"]:
+            self.assertEqual(observation["statuses"], [200] * 12)
+            self.assertEqual(observation["requests_made"], 12)
         self.assertFalse(result.data["identity_spoofing_used"])
         self.assertFalse(result.data["proxy_rotation_used"])
         findings = collect_findings([{"name": "apt-simulation", "status": "success", "data": result.data}])
         self.assertTrue(any(finding["severity"] == "medium" for finding in findings))
+
+    def test_transport_failures_do_not_create_temporal_detection_gap(self) -> None:
+        for statuses in ([0] * 12, [200] * 11 + [0], []):
+            with self.subTest(statuses=statuses):
+                data = {
+                    "observations": [
+                        {
+                            "profile": "periodic",
+                            "blocked": 0,
+                            "statuses": statuses,
+                            "metrics": {"cv": 0, "lag1": 0, "p95": 0.25},
+                        }
+                    ]
+                }
+                findings = collect_findings([{"name": "apt-simulation", "status": "success", "data": data}])
+                self.assertFalse(any(finding["category"] == "temporal-detection-gap" for finding in findings))
 
     def test_active_is_required(self) -> None:
         scope = Scope(domains={"example.com"})

@@ -18,7 +18,7 @@ Independent evidence is combined with `1 - Π(1-w_i)`. Source reliability, indep
 
 ## Regression lab
 
-`--compare previous-report.json` compares normalized findings by category and title. The report classifies fixed, new, regressed, and unchanged entries, records severity transitions, and links the relevant evidence. Regression artifacts are generated beside the current report.
+`--compare previous-report.json` compares normalized findings by category and title. Comparison always consumes the complete deduplicated finding set; `--findings-limit` affects terminal display only and cannot create false `fixed` entries. The report classifies fixed, new, regressed, and unchanged entries, records severity transitions, and links the relevant evidence. Regression artifacts are generated beside the current report with distinct `regression_*` and `evidence_graph_*` artifact keys.
 
 ## Async and plugin core
 

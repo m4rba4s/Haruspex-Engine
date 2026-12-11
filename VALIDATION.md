@@ -16,7 +16,7 @@ Command: `make verify`
 | Custom sink/SAST audit | Zero dangerous sinks; reviewed diagnostic TLS warnings documented in `SECURITY.md` |
 | Semgrep | Passed: 206 Python/security/OWASP/CWE rules on 32 files, zero findings |
 | pip-audit | Passed: no known vulnerabilities in the installed verification environment |
-| Unit/integration/adversarial tests | **603/603 passed** |
+| Unit/integration/adversarial tests | **605/605 passed** |
 | Stress tests | Parallel commands, parallel timeout kills, concurrent same-target scans, atomic report races, 1,000-module report |
 | Branch coverage | **88% overall**, 99% Detection Studio and Evidence Graph |
 | Wheel build | `scope_scan-2.5.0-py3-none-any.whl` built successfully with all new runtime modules |
@@ -32,10 +32,19 @@ Private SAST evidence: `reports/security/`.
 - The Blue report contained 12 unique detection fixtures, valid independently parsed Sigma YAML, private `0600` artifacts, and no Red-only modules.
 - The first integration attempt exposed duplicate generic fixture IDs. Generation now emits exactly one custom generic positive/negative pair, and validation checks the manifest indicator against YARA, Suricata, and fixture samples. Multiple-generic regression tests cover the fix.
 - A profile-planning defect that admitted built-in standard modules into quick scans was corrected and covered by an execution-plan test.
+- Real Red and Purple scans then exposed and verified fixes for three evidence-integrity defects: transport errors no longer become HIGH WAF gaps, every APT profile has an independent bounded request budget, and terminal `--findings-limit` no longer truncates regression input.
+- Final Red and Purple runs each completed **12 success + 2 expected skip, zero errors/timeouts**, with all four APT profiles recording **12/12 HTTP 200** and 20 full findings.
+- Red emitted no detection pack. Purple emitted valid detection/graph/regression artifacts with unique fixture IDs and owner-only modes.
+- Purple versus Blue regression produced **fixed 0, new 12, regressed 0, unchanged 7**; graph and regression artifact links remain distinct.
 
 Blue integration report:
 
 `/tmp/opencode/haruspex-demo-runs/blue-fixed/20261211T230125.248678Z_172.17.0.2_ddf602102b120e68/report.html`
+
+Final Red and Purple reports:
+
+- `/tmp/opencode/haruspex-demo-runs/red-final/20261211T232807.461778Z_172.17.0.2_7f329f019ce09713/report.html`
+- `/tmp/opencode/haruspex-demo-runs/purple-final/20261211T232807.460646Z_172.17.0.2_bf30da58b22a729a/report.html`
 
 ## Universal integration validation
 

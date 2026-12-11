@@ -65,12 +65,21 @@ def assess_response(probe: str, status: int) -> dict[str, Any]:
             "assessment": "origin-error-undetermined",
             "severity": "medium",
         }
+    if 200 <= status < 300:
+        return {
+            "probe": probe,
+            "status": status,
+            "waf_detected": False,
+            "assessment": "potential-detection-gap-requires-manual-validation",
+            "severity": "high",
+        }
+    assessment = "transport-error-undetermined" if status == 0 else "http-response-undetermined"
     return {
         "probe": probe,
         "status": status,
         "waf_detected": False,
-        "assessment": "potential-detection-gap-requires-manual-validation",
-        "severity": "high",
+        "assessment": assessment,
+        "severity": "info",
     }
 
 

@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 .coverage
 htmlcov/
+perf.data*
 .ruff_cache/
 .mypy_cache/
 .pytest_cache/

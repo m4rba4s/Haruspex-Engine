@@ -57,7 +57,11 @@ class MainIntegrationTests(unittest.TestCase):
             root = Path(directory)
             scope = self._scope_file(root)
             baseline = root / "baseline.json"
-            baseline.write_text(json.dumps({"results": [], "findings": []}), encoding="utf-8")
+            findings = [
+                {"severity": "high", "title": "First issue", "category": "web", "source": "demo"},
+                {"severity": "low", "title": "Second issue", "category": "web", "source": "demo"},
+            ]
+            baseline.write_text(json.dumps({"results": [], "findings": findings}), encoding="utf-8")
 
             def successful(_: ScanContext) -> ModuleResult:
                 result = ModuleResult(name="demo")
@@ -65,7 +69,10 @@ class MainIntegrationTests(unittest.TestCase):
                 return result
 
             module = ScanModule("demo", "quick", None, False, successful)
-            with patch("scope_scanner.cli.build_execution_plan", return_value=[ExecutionPhase("test", (module,))]):
+            with (
+                patch("scope_scanner.cli.build_execution_plan", return_value=[ExecutionPhase("test", (module,))]),
+                patch("scope_scanner.cli.collect_findings", return_value=findings),
+            ):
                 code = cli.main(
                     [
                         "127.0.0.1",
@@ -80,6 +87,8 @@ class MainIntegrationTests(unittest.TestCase):
                         str(root / "reports"),
                         "--compare",
                         str(baseline),
+                        "--findings-limit",
+                        "1",
                         "--yes",
                     ]
                 )
@@ -89,6 +98,11 @@ class MainIntegrationTests(unittest.TestCase):
             self.assertEqual(report["metadata"]["team"], "blue")
             self.assertFalse(report["metadata"]["active"])
             self.assertIn("regression", report)
+            self.assertEqual(len(report["findings"]), 2)
+            self.assertEqual(report["regression"]["counts"]["unchanged"], 2)
+            self.assertEqual(report["regression"]["counts"]["fixed"], 0)
+            self.assertEqual(report["generated_files"]["evidence_graph_json"], "evidence_graph.json")
+            self.assertEqual(report["generated_files"]["regression_json"], "regression.json")
             self.assertTrue((report_path.parent / "regression.html").is_file())
             self.assertTrue((report_path.parent / "detection" / "sigma.yaml").is_file())
 

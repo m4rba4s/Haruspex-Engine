@@ -148,7 +148,7 @@ With `--active`, `apt-simulation` runs bounded low-and-slow, periodic, burst, an
 
 ## Prioritized findings
 
-After module execution, ScopeScan prints a short severity-sorted list of the most actionable results. ANSI colors follow severity and can be disabled with `--no-color` or the `NO_COLOR` environment variable. `--findings-limit` defaults to 12 and accepts 1–100. The same findings appear in JSON and as colored cards in `report.html`, with source, evidence, category, and remediation. Open ports are labelled as exposure observations rather than confirmed vulnerabilities.
+After module execution, ScopeScan prints a short severity-sorted list of the most actionable results. ANSI colors follow severity and can be disabled with `--no-color` or the `NO_COLOR` environment variable. `--findings-limit` defaults to 12, accepts 1–100, and limits only terminal output. JSON and HTML retain the complete deduplicated finding set so detection generation and regression never mistake truncation for remediation. Findings include source, evidence, category, confidence, and remediation. Open ports are labelled as exposure observations rather than confirmed vulnerabilities.
 
 ## Reports
 

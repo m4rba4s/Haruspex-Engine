@@ -19,6 +19,11 @@ class WafAssessmentTests(unittest.TestCase):
             assess_response("xss", 200)["assessment"], "potential-detection-gap-requires-manual-validation"
         )
         self.assertEqual(assess_response("xss", 404)["assessment"], "endpoint-missing-undetermined")
+        for status in (0, 302, 400, 401, 405):
+            with self.subTest(status=status):
+                assessment = assess_response("xss", status)
+                self.assertEqual(assessment["severity"], "info")
+                self.assertTrue(assessment["assessment"].endswith("undetermined"))
 
     def test_active_opt_in_is_required(self) -> None:
         scope = Scope(domains={"example.com"})
@@ -35,6 +40,29 @@ class WafAssessmentTests(unittest.TestCase):
         )
         result = run_waf_assessment(context)
         self.assertEqual(result.status, "skipped")
+
+    def test_transport_errors_are_not_detection_gaps(self) -> None:
+        scope = Scope(domains={"example.com"})
+        context = ScanContext(
+            "example.com",
+            "domain",
+            "standard",
+            "direct",
+            Path(tempfile.gettempdir()),
+            30,
+            scope=scope,
+            discoveries=DiscoveryStore(scope),
+            active=True,
+        )
+        with patch(
+            "scope_scanner.waf_assessment._safe_get",
+            return_value={"status": 0, "error": "TLS failure", "headers": {}, "body": b""},
+        ):
+            result = run_waf_assessment(context)
+        self.assertEqual(result.data["potential_gaps"], [])
+        self.assertTrue(all(item["severity"] == "info" for item in result.data["assessments"]))
+        findings = collect_findings([{"name": "waf-assessment", "status": "success", "data": result.data}])
+        self.assertFalse(any(finding["category"] == "waf-detection-gap" for finding in findings))
 
     def test_active_assessment_reports_gaps_without_evasion(self) -> None:
         scope = Scope(domains={"example.com"})

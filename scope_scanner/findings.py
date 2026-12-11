@@ -831,9 +831,16 @@ def _universal_findings(source: str, data: dict[str, Any], active: bool = False)
     elif source == "apt-simulation":
         for observation in records("observations"):
             metrics = observation.get("metrics", {})
+            statuses = observation.get("statuses")
+            responses_succeeded = (
+                bool(statuses)
+                and isinstance(statuses, list)
+                and all(type(status) is int and 200 <= status < 300 for status in statuses)
+            )
             if (
                 observation.get("profile") == "periodic"
                 and observation.get("blocked", 0) == 0
+                and responses_succeeded
                 and metrics.get("cv", 1) < 0.2
             ):
                 add(
@@ -915,7 +922,7 @@ def _merge(current: _Candidate, candidate: _Candidate) -> _Candidate:
 def collect_findings(
     results: list[dict[str, Any]],
     active: bool = False,
-    limit: int = 12,
+    limit: int | None = 12,
 ) -> list[dict[str, Any]]:
     """Collect prioritized findings from ScopeScan module results.
 

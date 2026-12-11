@@ -7,6 +7,7 @@
 - Added evidence graph with BFS critical paths and confidence scoring.
 - Added fixed/new/regressed/unchanged comparison and typed async/plugin core.
 - Fixed generic detection fixture uniqueness/indicator consistency and enforced quick-profile filtering for built-in modules.
+- Prevented transport failures from becoming WAF/temporal gaps, isolated APT profile budgets, and made regression use the complete finding set.
 
 ## 2.4.0 — Temporal APT simulation
 
