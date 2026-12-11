@@ -32,6 +32,9 @@ class DiscoveryStore:
         normalized = self._normalize(kind, value)
         if normalized is None:
             return False
+        if kind in {"ip", "origin-candidate"}:
+            # Record the allowlist decision for downstream evidence consumers.
+            metadata["in_scope"] = True
         discovery = Discovery(kind=kind, value=normalized, source=source, metadata=metadata)
         with self._lock:
             key = (kind, normalized)

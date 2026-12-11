@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.0 — Purple Evidence Engine
+
+- Added separate Red, Blue, and Purple interactive workflows with team-aware execution plans and oniux propagation.
+- Added Detection Studio with Sigma, YARA, Suricata, eBPF, MITRE ATT&CK mappings, and validation fixtures.
+- Added evidence graph with BFS critical paths and confidence scoring.
+- Added fixed/new/regressed/unchanged comparison and typed async/plugin core.
+- Fixed generic detection fixture uniqueness/indicator consistency and enforced quick-profile filtering for built-in modules.
+
 ## 2.4.0 — Temporal APT simulation
 
 - Added low-and-slow, periodic, burst, and jittered timing profiles with bounded lab schedules.

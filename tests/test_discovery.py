@@ -29,6 +29,16 @@ class DiscoveryStoreTests(unittest.TestCase):
         self.assertFalse(self.store.add("ip", "198.51.100.1", "dns"))
         self.assertTrue(self.store.add("origin-candidate", "192.0.2.20", "cert"))
         self.assertFalse(self.store.add("origin-candidate", "203.0.113.1", "cert"))
+        decisions = {
+            (record["kind"], record["value"]): record["metadata"]["in_scope"] for record in self.store.snapshot()
+        }
+        self.assertEqual(
+            decisions,
+            {
+                ("ip", "192.0.2.10"): True,
+                ("origin-candidate", "192.0.2.20"): True,
+            },
+        )
 
     def test_url_scope_scheme_and_port(self) -> None:
         self.assertTrue(self.store.add("url", "https://www.example.org/login", "http"))

@@ -273,6 +273,7 @@ body {
 .finding-source { color: var(--muted); font-size: 12px; margin-left: 8px; }
 .finding p { margin: 6px 0 0; overflow-wrap: anywhere; }
 .finding-recommendation { color: var(--muted); }
+.finding-confidence { color: var(--accent); font-size: 12px; font-weight: 600; }
 
 .modules { display: grid; gap: 16px; }
 
@@ -743,7 +744,17 @@ def _render_modules(results: Sequence[Any]) -> str:
     )
 
 
-def _render_findings(findings: Any) -> str:
+def _confidence_key(finding: Mapping[str, Any]) -> str:
+    import unicodedata
+
+    category = _text(finding.get("category"))
+    title = _text(finding.get("title"))
+    normalized_category = " ".join(unicodedata.normalize("NFKC", category).casefold().split()) or "general"
+    normalized_title = " ".join(unicodedata.normalize("NFKC", title).casefold().split())
+    return f"{normalized_category}::{normalized_title}"
+
+
+def _render_findings(findings: Any, confidence: Any = None) -> str:
     if not isinstance(findings, Sequence) or isinstance(findings, (str, bytes, bytearray)):
         findings = []
     if not findings:
@@ -764,16 +775,51 @@ def _render_findings(findings: Any) -> str:
         evidence = _escape(finding.get("evidence") or "No evidence supplied")
         recommendation = _escape(finding.get("recommendation") or "Review the evidence")
         category = _escape(finding.get("category") or "general")
+        confidence_html = ""
+        if isinstance(confidence, Mapping):
+            assessment = confidence.get(_confidence_key(finding))
+            if isinstance(assessment, Mapping):
+                score = assessment.get("score")
+                level = assessment.get("level")
+                confidence_html = f'<p class="finding-confidence">Confidence: {_escape(score)} ({_escape(level)})</p>'
         cards.append(
             f'<article class="finding finding-{severity}">'
             f'<span class="badge badge-{severity}">{_escape(severity)}</span>'
             f'<h3>{title}</h3><span class="finding-source">{source} · {category}</span>'
-            f'<p>{evidence}</p><p class="finding-recommendation">{recommendation}</p></article>'
+            f'<p>{evidence}</p><p class="finding-recommendation">{recommendation}</p>{confidence_html}</article>'
         )
     return (
         '<section class="card" id="findings"><h2>Prioritized findings</h2>'
         '<div class="findings">' + "".join(cards) + "</div></section>"
     )
+
+
+def _render_evidence_graph(graph: Any) -> str:
+    if not isinstance(graph, Mapping):
+        return ""
+    detail = graph.get("critical_path_detail")
+    steps_html = "<p>No critical/high attack path identified.</p>"
+    if isinstance(detail, Mapping) and detail.get("steps"):
+        labels = []
+        for step in detail.get("steps", []):
+            if isinstance(step, Mapping):
+                labels.append(_escape(step.get("label") or step.get("value") or step.get("id")))
+        if labels:
+            steps_html = '<p class="attack-path">' + " &rarr; ".join(labels) + "</p>"
+    mermaid = _escape(graph.get("mermaid") or "")
+    return (
+        '<section class="card" id="evidence-graph"><h2>Evidence graph</h2>'
+        f'{steps_html}<details class="block"><summary>Mermaid and Graphviz source</summary>'
+        f"<pre>{mermaid}</pre><pre>{_escape(graph.get('dot') or '')}</pre></details></section>"
+    )
+
+
+def _render_regression(regression: Any) -> str:
+    if not isinstance(regression, Mapping):
+        return ""
+    counts = regression.get("counts", {})
+    summary = " · ".join(f"{_escape(key)}: {_escape(value)}" for key, value in counts.items())
+    return f'<section class="card" id="regression"><h2>Regression</h2><p>{summary}</p></section>'
 
 
 def _render_generated_files(value: Any) -> str:
@@ -858,7 +904,9 @@ def render_html(report: Mapping[str, Any]) -> str:
     masthead_meta_html = "".join(masthead_meta)
     metadata_html = _render_metadata(metadata)
     summary_html = _render_summary(summary, counts, len(results))
-    findings_html = _render_findings(report.get("findings"))
+    findings_html = _render_findings(report.get("findings"), report.get("confidence"))
+    evidence_graph_html = _render_evidence_graph(report.get("evidence_graph"))
+    regression_html = _render_regression(report.get("regression"))
     modules_html = _render_modules(results)
     generated_files_html = _render_generated_files(report.get("generated_files"))
     module_count_html = _escape(len(results))
@@ -897,6 +945,8 @@ def render_html(report: Mapping[str, Any]) -> str:
   {summary_html}
 </section>
 {findings_html}
+{evidence_graph_html}
+{regression_html}
 <section class="card" id="modules">
   <h2>Modules ({module_count_html})</h2>
   {modules_html}

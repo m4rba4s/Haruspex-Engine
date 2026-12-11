@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,7 +11,7 @@ from scope_scanner.checkpoint import CheckpointStore
 from scope_scanner.discovery import DiscoveryStore
 from scope_scanner.models import ModuleResult
 from scope_scanner.modules import ScanContext, ScanModule
-from scope_scanner.orchestrator import ExecutionPhase, execute_phases, integrate_result
+from scope_scanner.orchestrator import ExecutionPhase, build_execution_plan, execute_phases, integrate_result
 from scope_scanner.scope import Scope
 
 
@@ -68,9 +69,87 @@ class OrchestratorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             context = self.context(Path(directory))
             result = ModuleResult(name="nmap")
-            result.data = {"hosts": [{"open_ports": [{"port": 8443, "service": {"name": "https"}}]}]}
+            result.data = {
+                "hosts": [
+                    {
+                        "open_ports": [
+                            {"port": 22, "service": {"name": "ssh"}},
+                            {"port": 8080, "service": {"name": "http-proxy"}},
+                            {"port": 9200, "service": {}},
+                            {"port": 8443, "service": {"name": "https"}},
+                        ]
+                    }
+                ]
+            }
             integrate_result(context, result)
-            self.assertEqual(context.discoveries.values("url"), ["https://example.com:8443/"])
+            self.assertEqual(
+                context.discoveries.values("url"),
+                ["http://example.com:8080/", "http://example.com:9200/", "https://example.com:8443/"],
+            )
+
+    def test_execution_plan_contains_all_universal_phases(self) -> None:
+        names = (
+            "dns",
+            "nmap",
+            "subfinder",
+            "dnsx",
+            "http",
+            "httpx",
+            "tls",
+            "testssl",
+            "nuclei-http",
+            "nuclei-https",
+            "nikto",
+        )
+        available = [ScanModule(name, "quick", None, False, lambda _: None) for name in names]
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("scope_scanner.orchestrator.available_modules", return_value=available),
+        ):
+            plan = build_execution_plan(self.context(Path(directory)))
+        phase_names = [phase.name for phase in plan]
+        self.assertEqual(
+            phase_names,
+            [
+                "discovery",
+                "web-services",
+                "waf-assessment",
+                "network-assessment",
+                "apt-simulation",
+                "enrichment",
+                "fuzzing",
+                "active",
+            ],
+        )
+        self.assertEqual([module.name for module in plan[-1].modules], ["nuclei-http", "nuclei-https", "nikto"])
+
+    def test_quick_execution_plan_excludes_standard_builtin_modules(self) -> None:
+        available = [ScanModule(name, "quick", None, False, lambda _: None) for name in ("dns", "nmap", "http", "tls")]
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("scope_scanner.orchestrator.available_modules", return_value=available),
+        ):
+            context = replace(self.context(Path(directory)), profile="quick")
+            plan = build_execution_plan(context)
+        self.assertEqual([phase.name for phase in plan], ["discovery", "web-services"])
+        self.assertEqual(
+            [module.name for phase in plan for module in phase.modules],
+            ["dns", "nmap", "http", "tls"],
+        )
+
+    def test_ip_execution_plan_omits_domain_cloud_enrichment(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("scope_scanner.orchestrator.available_modules", return_value=[]),
+        ):
+            context = replace(self.context(Path(directory)), target="192.0.2.1", target_kind="ip")
+            plan = build_execution_plan(context)
+        self.assertNotIn("enrichment", [phase.name for phase in plan])
+
+    def test_result_without_discovery_store_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            context = replace(self.context(Path(directory)), discoveries=None)
+            integrate_result(context, ModuleResult(name="nmap", data={"hosts": []}))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # Validation Record
 
-Validation date: 2026-12-11  
-Release: ScopeScan 2.4.0 — Universal assessment pipeline with temporal APT simulation
+Validation date: 2026-12-12
+Release: ScopeScan 2.5.0 — Purple Evidence Engine with team-specific workflows
 
 ## Automated quality gate
 
@@ -11,18 +11,31 @@ Command: `make verify`
 | --- | --- |
 | Python compilation | Passed |
 | Ruff lint | Passed, zero findings |
-| mypy | Passed, zero errors in 20 source files |
+| mypy | Passed, zero errors in 32 source files |
 | Bandit | Passed, zero findings |
-| Custom sink/SAST audit | Zero dangerous sinks; 5 reviewed diagnostic TLS warnings documented in `SECURITY.md` |
-| Semgrep | Passed: 205 Python/security/OWASP/CWE rules on 25 files, zero findings |
+| Custom sink/SAST audit | Zero dangerous sinks; reviewed diagnostic TLS warnings documented in `SECURITY.md` |
+| Semgrep | Passed: 206 Python/security/OWASP/CWE rules on 32 files, zero findings |
 | pip-audit | Passed: no known vulnerabilities in the installed verification environment |
-| Unit/integration/adversarial tests | **396/396 passed** |
+| Unit/integration/adversarial tests | **603/603 passed** |
 | Stress tests | Parallel commands, parallel timeout kills, concurrent same-target scans, atomic report races, 1,000-module report |
-| Branch coverage | **87% overall**, 99% DNS audit, 97% web audit and core modules |
-| Wheel build | `scope_scan-2.4.0-py3-none-any.whl` built successfully |
+| Branch coverage | **88% overall**, 99% Detection Studio and Evidence Graph |
+| Wheel build | `scope_scan-2.5.0-py3-none-any.whl` built successfully with all new runtime modules |
 | Git whitespace validation | `git diff --check` passed |
 
 Private SAST evidence: `reports/security/`.
+
+## Purple Evidence Engine validation
+
+- Real CLI smoke tests exercised Red, Blue, and Purple prompts, defaults, scope checks, and cancellation before module execution.
+- Blue non-interactive execution forcibly clears `--active`; the oniux supervisor preserves `--team` in child arguments.
+- A real Blue `standard --transport direct` scan against the isolated HTTP/HTTPS nginx lab completed with **8 success + 1 expected domain-only skip, zero errors, and zero timeouts**.
+- The Blue report contained 12 unique detection fixtures, valid independently parsed Sigma YAML, private `0600` artifacts, and no Red-only modules.
+- The first integration attempt exposed duplicate generic fixture IDs. Generation now emits exactly one custom generic positive/negative pair, and validation checks the manifest indicator against YARA, Suricata, and fixture samples. Multiple-generic regression tests cover the fix.
+- A profile-planning defect that admitted built-in standard modules into quick scans was corrected and covered by an execution-plan test.
+
+Blue integration report:
+
+`/tmp/opencode/haruspex-demo-runs/blue-fixed/20261211T230125.248678Z_172.17.0.2_ddf602102b120e68/report.html`
 
 ## Universal integration validation
 

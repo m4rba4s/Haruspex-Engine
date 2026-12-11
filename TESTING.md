@@ -17,7 +17,10 @@ The gate includes compilation, Ruff, mypy, Bandit, Semgrep, pip-audit, unit/inte
 | Process runner | argv execution, private modes, output quotas, deterministic environment, timeout process-group cleanup |
 | Modules | command construction, active opt-in, missing tools, bounded parsing, artifact requirements, discovery filtering |
 | Endpoint | direct subprocess resolver, DoH shape validation, timeouts, malformed results, approved address sets |
-| Oniux | namespace attestation, nonce readiness, startup failure cleanup, supervisor arguments |
+| Oniux | namespace attestation, nonce readiness, startup failure cleanup, supervisor arguments, team propagation |
+| Team workflows | Red/Blue/Purple prompts, active-check isolation, plan filtering, non-interactive defaults, end-to-end Blue artifacts |
+| Detection and evidence | Sigma/YARA/Suricata/fixture validation, ATT&CK IDs, scoped graph filtering, BFS paths, confidence decay, regression states |
+| Async and SDK | deadline cancellation, task leaks, queue backpressure/close, semantic compatibility, dependencies, health without module execution |
 | Reporting | escaping, traversal-safe links, redaction, atomic concurrent writes, overall status, large reports |
 | Stress | parallel commands, parallel timeout kills, 1,000-module report, malformed-input corpus |
 

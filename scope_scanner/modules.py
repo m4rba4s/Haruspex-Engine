@@ -71,6 +71,10 @@ class ScanModule:
     execute: Callable[[ScanContext], ModuleResult]
 
 
+def profile_allows(profile: str, minimum_profile: str) -> bool:
+    return _PROFILE_RANK[profile] >= _PROFILE_RANK[minimum_profile]
+
+
 def available_modules(context: ScanContext) -> list[ScanModule]:
     modules = [
         ScanModule("dns", "quick", None, False, run_dns),
@@ -87,7 +91,7 @@ def available_modules(context: ScanContext) -> list[ScanModule]:
     ]
     selected = []
     for module in modules:
-        if _PROFILE_RANK[module.minimum_profile] > _PROFILE_RANK[context.profile]:
+        if not profile_allows(context.profile, module.minimum_profile):
             continue
         if module.domains_only and context.target_kind != "domain":
             continue

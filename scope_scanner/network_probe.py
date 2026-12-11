@@ -27,7 +27,7 @@ def main() -> int:
     else:
         connection = http.client.HTTPConnection(host, port, timeout=20)
     try:
-        connection.request("GET", path, headers={"User-Agent": "ScopeScan/2.3 anonymity-detection-assessment"})
+        connection.request("GET", path, headers={"User-Agent": "ScopeScan anonymity-detection-assessment"})
         response = connection.getresponse()
         response.read(131072)
         headers = {key.lower(): value for key, value in response.getheaders()}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import os
 import sys
 import tempfile
@@ -51,6 +52,46 @@ class MainIntegrationTests(unittest.TestCase):
             self.assertEqual(len(reports), 1)
             self.assertIn('"target": "127.0.0.1"', reports[0].read_text())
 
+    def test_blue_main_writes_detection_and_regression_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scope = self._scope_file(root)
+            baseline = root / "baseline.json"
+            baseline.write_text(json.dumps({"results": [], "findings": []}), encoding="utf-8")
+
+            def successful(_: ScanContext) -> ModuleResult:
+                result = ModuleResult(name="demo")
+                result.finish("success")
+                return result
+
+            module = ScanModule("demo", "quick", None, False, successful)
+            with patch("scope_scanner.cli.build_execution_plan", return_value=[ExecutionPhase("test", (module,))]):
+                code = cli.main(
+                    [
+                        "127.0.0.1",
+                        "--team",
+                        "blue",
+                        "--active",
+                        "--transport",
+                        "direct",
+                        "--scope",
+                        str(scope),
+                        "--output",
+                        str(root / "reports"),
+                        "--compare",
+                        str(baseline),
+                        "--yes",
+                    ]
+                )
+            self.assertEqual(code, 0)
+            report_path = next((root / "reports").glob("*/report.json"))
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["metadata"]["team"], "blue")
+            self.assertFalse(report["metadata"]["active"])
+            self.assertIn("regression", report)
+            self.assertTrue((report_path.parent / "regression.html").is_file())
+            self.assertTrue((report_path.parent / "detection" / "sigma.yaml").is_file())
+
     def test_main_internal_failure_kills_active_processes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -88,6 +129,24 @@ class MainIntegrationTests(unittest.TestCase):
             scope = self._scope_file(Path(directory))
             with patch("builtins.input", side_effect=EOFError):
                 self.assertEqual(cli.main(["127.0.0.1", "--scope", str(scope), "--transport", "direct"]), 2)
+
+    def test_load_json_report_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            with self.assertRaises(ScopeError):
+                cli._load_json_report(path)
+            path.write_text('{"results": []}', encoding="utf-8")
+            self.assertEqual(cli._load_json_report(path)["results"], [])
+            path.write_text('{"not_results": true}', encoding="utf-8")
+            with self.assertRaises(ScopeError):
+                cli._load_json_report(path)
+            path.write_text("not-json", encoding="utf-8")
+            with self.assertRaises(ScopeError):
+                cli._load_json_report(path)
+            with path.open("wb") as handle:
+                handle.truncate(33 * 1024 * 1024)
+            with self.assertRaises(ScopeError):
+                cli._load_json_report(path)
 
     def test_tool_status_and_argument_validation(self) -> None:
         with patch("sys.stdout", new=io.StringIO()):
@@ -142,6 +201,7 @@ class OniuxSupervisorTests(unittest.TestCase):
             target="example.com",
             scope=root / "scope.txt",
             profile="deep",
+            team="blue",
             transport="oniux",
             output=root / "reports",
             workers=2,
@@ -153,6 +213,7 @@ class OniuxSupervisorTests(unittest.TestCase):
             findings_limit=12,
             no_color=False,
             resume=None,
+            compare=None,
             active=False,
             allow_private=False,
             yes=True,
@@ -178,6 +239,7 @@ class OniuxSupervisorTests(unittest.TestCase):
             command = popen.call_args.args[0]
             self.assertEqual(command[1], "--no-private-tmp")
             self.assertIn("--no-private-tmp", command)
+            self.assertEqual(command[command.index("--team") + 1], "blue")
             process.wait.assert_called_once()
 
     def test_supervisor_kills_failed_startup(self) -> None:

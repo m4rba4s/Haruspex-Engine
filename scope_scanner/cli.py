@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import secrets
 import select
@@ -12,15 +13,18 @@ import time
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from . import __version__
+from .analysis import generate_analysis
 from .checkpoint import CheckpointStore
 from .discovery import DiscoveryStore
 from .endpoint import require_approved_addresses, resolve_endpoint
 from .findings import collect_findings, format_terminal_findings, summarize_findings
 from .models import utc_now
 from .modules import ScanContext
-from .orchestrator import build_execution_plan, execute_phases
+from .orchestrator import build_execution_plan, execute_phases, filter_execution_plan
+from .regression import compare_reports, write_regression_report
 from .report import write_reports
 from .scope import Scope, ScopeError
 
@@ -34,6 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Authorized scope-limited TCP/DNS/HTTP/TLS scanner with JSON/HTML reporting",
     )
     parser.add_argument("target", nargs="?", help="In-scope domain or IP address")
+    parser.add_argument("--team", choices=("red", "blue", "purple"), help="Workflow and module selection")
     parser.add_argument("--scope", type=Path, default=Path("scope.txt"), help="Scope allowlist file")
     parser.add_argument("--profile", choices=_PROFILES, default="standard")
     parser.add_argument("--transport", choices=_TRANSPORTS, default="oniux")
@@ -54,6 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-y", "--yes", "--auto-download", action="store_true", help="Confirm execution and download required wordlists"
     )
     parser.add_argument("--resume", type=Path, help="Resume from a report directory or checkpoint.json")
+    parser.add_argument("--compare", type=Path, help="Compare this scan with a previous report.json")
     parser.add_argument("--check-tools", action="store_true", help="List optional scanner dependencies and exit")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -69,6 +75,21 @@ def tool_status() -> int:
 
 def _interactive(args: argparse.Namespace) -> None:
     print(f"ScopeScan {__version__} — authorized scope-limited assessment")
+    if args.team is None:
+        print("Team: [1] Red — offensive assessment, [2] Blue — detection/regression, [3] Purple — full pipeline")
+        choice = input("Select team (3): ").strip() or "3"
+        while choice not in {"1", "2", "3"}:
+            choice = input("Select 1, 2, or 3 (3): ").strip() or "3"
+        args.team = {"1": "red", "2": "blue", "3": "purple"}[choice]
+    descriptions = {
+        "red": "Red workflow: discovery and controlled, opt-in active assessment.",
+        "blue": "Blue workflow: passive posture, detection pack, evidence graph, and regression.",
+        "purple": "Purple workflow: Red assessment plus Blue detection and regression.",
+    }
+    print(descriptions[args.team])
+    default_profile = "standard" if args.team == "blue" else "deep"
+    args.active = args.team != "blue"
+    args.profile = default_profile
     args.target = input("Domain or IP: ").strip()
     profile = input(f"Profile [{'/'.join(_PROFILES)}] ({args.profile}): ").strip().lower()
     transport = input(f"Transport [{'/'.join(_TRANSPORTS)}] ({args.transport}): ").strip().lower()
@@ -76,8 +97,13 @@ def _interactive(args: argparse.Namespace) -> None:
         args.profile = profile
     if transport:
         args.transport = transport
-    active = input("Enable active Nuclei/Nikto checks? [y/N]: ").strip().lower()
-    args.active = active in {"y", "yes"}
+    if args.team == "blue":
+        args.active = False
+        comparison = input("Previous report.json for regression (optional): ").strip()
+        args.compare = Path(comparison) if comparison else None
+    else:
+        active = input(f"Enable active Nuclei/Nikto checks? [{'Y/n' if args.active else 'y/N'}]: ").strip().lower()
+        args.active = args.active if not active else active in {"y", "yes"}
     private = input("Allow private/special resolved addresses? [y/N]: ").strip().lower()
     args.allow_private = private in {"y", "yes"}
 
@@ -147,6 +173,8 @@ def _exec_oniux(args: argparse.Namespace) -> int:
         str(args.scope.resolve()),
         "--profile",
         args.profile,
+        "--team",
+        args.team,
         "--transport",
         "oniux",
         "--output",
@@ -174,6 +202,8 @@ def _exec_oniux(args: argparse.Namespace) -> int:
         child_arguments.append("--allow-private")
     if args.resume:
         child_arguments.extend(["--resume", str(args.resume.resolve())])
+    if args.compare:
+        child_arguments.extend(["--compare", str(args.compare.resolve())])
     if args.yes:
         child_arguments.append("--yes")
     command = [oniux, "--no-private-tmp", sys.executable, str(script), *child_arguments]
@@ -210,6 +240,20 @@ def _exec_oniux(args: argparse.Namespace) -> int:
             except ProcessLookupError:
                 pass
             process.wait()
+
+
+def _load_json_report(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise ScopeError(f"Comparison report not found: {path}")
+    if path.stat().st_size > 32 * 1024 * 1024:
+        raise ScopeError("Comparison report exceeds the 32 MiB safety limit")
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ScopeError(f"Cannot parse comparison report: {exc}") from exc
+    if not isinstance(document, dict) or not isinstance(document.get("results"), list):
+        raise ScopeError("Comparison report must contain a results list")
+    return document
 
 
 def _safe_target_name(target: str) -> str:
@@ -257,6 +301,10 @@ def main(argv: list[str] | None = None) -> int:
         except (EOFError, KeyboardInterrupt):
             print("\nCancelled")
             return 2
+    if args.team is None:
+        args.team = "purple"
+    if args.team == "blue":
+        args.active = False
     _validate_args(args, parser)
 
     if args.transport == "oniux" and not child_mode:
@@ -349,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
         discoveries=discoveries,
         auto_download=args.yes,
     )
-    execution_plan = build_execution_plan(context)
+    execution_plan = filter_execution_plan(build_execution_plan(context), args.team)
     modules = [module for phase in execution_plan for module in phase.modules]
     try:
         binary_fingerprints = _fingerprint_binaries(modules, context)
@@ -357,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.exit(2, f"scope-scan: {exc}\n")
     started_at = utc_now()
     started = time.monotonic()
-    print(f"Target: {target} | profile: {args.profile} | transport: {args.transport}")
+    print(f"Target: {target} | team: {args.team} | profile: {args.profile} | transport: {args.transport}")
     print(f"Scope: {args.scope.resolve()} | workers: {args.workers}")
     print(f"Artifacts: {output_dir}")
 
@@ -391,6 +439,7 @@ def main(argv: list[str] | None = None) -> int:
             "finished_at": finished_at,
             "duration_seconds": round(time.monotonic() - started, 3),
             "profile": args.profile,
+            "team": args.team,
             "transport": args.transport,
             "scope_file": args.scope.name,
             "workers": args.workers,
@@ -415,6 +464,24 @@ def main(argv: list[str] | None = None) -> int:
         "results": result_payloads,
         "generated_files": generated_files,
     }
+    analysis = generate_analysis(
+        target,
+        prioritized_findings,
+        discovery_snapshot[:5000],
+        output_dir,
+        team=args.team,
+    )
+    report.update(analysis)
+    generated_files.update(analysis["detection_files"])
+    generated_files.update(analysis["evidence_graph_files"])
+    if args.compare:
+        baseline = _load_json_report(args.compare)
+        comparison = compare_reports(baseline, report)
+        if not isinstance(comparison, dict):
+            raise ScopeError("Regression comparison did not produce a report mapping")
+        report["regression"] = comparison
+        regression_paths = write_regression_report(comparison, output_dir)
+        generated_files.update({key: path.name for key, path in regression_paths.items()})
     paths = write_reports(report, output_dir)
     print(format_terminal_findings(prioritized_findings, use_color=use_color))
     print(f"JSON report: {paths['json']}")

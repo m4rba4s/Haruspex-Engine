@@ -159,6 +159,36 @@ class WriteReportsTests(unittest.TestCase):
             self.assertIn('href="ports.stderr.txt"', document)
 
 
+class PurpleReportTests(unittest.TestCase):
+    def test_confidence_attack_path_and_regression_are_rendered(self) -> None:
+        report = _sample_report()
+        report["findings"] = [
+            {
+                "severity": "high",
+                "title": " Public   Bucket ",
+                "category": " CLOUD ",
+                "source": "cloud-audit",
+                "evidence": "provider confirmed",
+                "recommendation": "Make private",
+            }
+        ]
+        report["confidence"] = {
+            "cloud::public bucket": {"score": 0.93, "level": "very_high", "rationale": "independent evidence"}
+        }
+        report["evidence_graph"] = {
+            "critical_path_detail": {"steps": [{"label": "example.test"}, {"label": "Public <bucket>"}]},
+            "mermaid": "graph TD; target-->bucket",
+            "dot": "digraph { target -> bucket }",
+        }
+        report["regression"] = {"counts": {"fixed": 1, "new": 0, "regressed": 0, "unchanged": 2}}
+        document = render_html(report)
+        self.assertIn("Confidence: 0.93 (very_high)", document)
+        self.assertIn("example.test", document)
+        self.assertIn("Public &lt;bucket&gt;", document)
+        self.assertIn("fixed: 1", document)
+        self.assertNotIn("Public <bucket>", document)
+
+
 class EscapingTests(unittest.TestCase):
     def test_malicious_values_are_escaped(self) -> None:
         report = _sample_report()

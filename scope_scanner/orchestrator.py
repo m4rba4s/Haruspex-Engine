@@ -7,7 +7,7 @@ from typing import Any
 from .apt_simulation import run_apt_simulation
 from .checkpoint import CheckpointStore
 from .models import ModuleResult
-from .modules import ScanContext, ScanModule, available_modules, execute_module
+from .modules import ScanContext, ScanModule, available_modules, execute_module, profile_allows
 from .network_assessment import run_network_assessment
 from .runner import terminate_active_processes
 
@@ -28,6 +28,7 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
     from .web_audit import run_web_audit
 
     existing = {module.name: module for module in available_modules(context)}
+    standard = profile_allows(context.profile, "standard")
     phases = [
         ExecutionPhase(
             "discovery",
@@ -38,7 +39,7 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
                     existing.get("nmap"),
                     existing.get("subfinder"),
                     existing.get("dnsx"),
-                    ScanModule("dns-audit", "standard", "dig", True, run_dns_audit),
+                    ScanModule("dns-audit", "standard", "dig", True, run_dns_audit) if standard else None,
                 )
                 if module is not None
             ),
@@ -52,8 +53,8 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
                     existing.get("httpx"),
                     existing.get("tls"),
                     existing.get("testssl"),
-                    ScanModule("tls-audit", "standard", None, False, run_tls_audit),
-                    ScanModule("web-audit", "standard", None, False, run_web_audit),
+                    ScanModule("tls-audit", "standard", None, False, run_tls_audit) if standard else None,
+                    ScanModule("web-audit", "standard", None, False, run_web_audit) if standard else None,
                 )
                 if module is not None
             ),
@@ -63,25 +64,27 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
             (
                 ScanModule("waf-assessment", "standard", None, False, run_waf_assessment),
                 ScanModule("waf-variants", "standard", None, False, run_waf_variants),
-            ),
+            )
+            if standard
+            else (),
         ),
         ExecutionPhase(
             "network-assessment",
-            (ScanModule("network-assessment", "standard", "oniux", False, run_network_assessment),),
+            (ScanModule("network-assessment", "standard", "oniux", False, run_network_assessment),) if standard else (),
         ),
         ExecutionPhase(
             "apt-simulation",
-            (ScanModule("apt-simulation", "standard", None, False, run_apt_simulation),),
+            (ScanModule("apt-simulation", "standard", None, False, run_apt_simulation),) if standard else (),
         ),
         ExecutionPhase(
             "enrichment",
             (ScanModule("cloud-audit", "standard", None, True, run_cloud_audit),)
-            if context.target_kind == "domain"
+            if context.target_kind == "domain" and standard
             else (),
         ),
         ExecutionPhase(
             "fuzzing",
-            (ScanModule("fuzzing", "standard", None, False, run_fuzzing),),
+            (ScanModule("fuzzing", "standard", None, False, run_fuzzing),) if standard else (),
         ),
         ExecutionPhase(
             "active",
@@ -93,6 +96,26 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
         ),
     ]
     return [phase for phase in phases if phase.modules]
+
+
+def filter_execution_plan(phases: list[ExecutionPhase], team: str) -> list[ExecutionPhase]:
+    if team != "blue":
+        return phases
+    excluded = {
+        "fuzzing",
+        "waf-assessment",
+        "waf-variants",
+        "network-assessment",
+        "apt-simulation",
+        "nuclei-http",
+        "nuclei-https",
+        "nikto",
+    }
+    filtered = [
+        ExecutionPhase(phase.name, tuple(module for module in phase.modules if module.name not in excluded))
+        for phase in phases
+    ]
+    return [phase for phase in filtered if phase.modules]
 
 
 def integrate_result(context: ScanContext, result: ModuleResult) -> None:

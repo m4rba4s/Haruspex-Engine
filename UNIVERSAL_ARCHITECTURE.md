@@ -28,6 +28,13 @@ scope_scanner/
 ├── wordlists.py       # Pinned SecLists cache and integrity manifest
 ├── fuzzing.py         # Wildcard DNS, VHost, soft-404 calibrated content fuzz
 ├── findings.py        # Severity normalization, deduplication, prioritization
+├── analysis.py        # Team-aware detection, graph, and confidence integration
+├── detection_studio.py # Sigma/YARA/Suricata/bpftrace and validated fixtures
+├── evidence_graph.py  # Scoped graph, Mermaid/DOT, deterministic BFS paths
+├── confidence.py      # Freshness-aware independent evidence combination
+├── regression.py      # Fixed/new/regressed/unchanged comparison and HTML
+├── async_core.py      # Rate limits, bounded gather, and backpressure queue
+├── sdk.py             # Typed manifests, evidence, compatibility, and health
 ├── report.py          # Redacted JSON and standalone HTML with severity cards
 └── runner.py          # Bounded process execution and cancellation registry
 ```
@@ -58,6 +65,10 @@ discovery -> web-services -> waf-assessment -> network-assessment -> apt-simulat
 ```
 
 The runner executes modules concurrently only inside a phase. Knowledge commits happen between phases, avoiding races and implicit module dependencies.
+
+Team selection is an explicit execution-policy boundary. Red retains discovery and explicitly enabled active modules without generating defensive rule packs. Blue removes fuzzing, WAF variants, network/APT simulations, Nuclei, and Nikto, forces `active=false`, and produces detection/regression artifacts. Purple combines both. The supervisor forwards the team to oniux child execution; it cannot silently revert to Purple.
+
+After phased collection, `analysis.py` creates the team-appropriate Detection Studio pack, evidence graph, and confidence assessments. `--compare` adds a normalized regression report. Graph and confidence artifacts are common evidence primitives; defensive Sigma/YARA/Suricata/bpftrace packs belong to Blue and Purple only.
 
 ### `CheckpointStore`
 

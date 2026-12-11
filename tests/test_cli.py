@@ -32,7 +32,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             scope = Path(directory) / "scope.txt"
             scope.write_text("127.0.0.1/32\n", encoding="utf-8")
-            answers = iter(["127.0.0.1", "quick", "direct", "n", "n", "NO"])
+            answers = iter(["3", "127.0.0.1", "quick", "direct", "n", "n", "NO"])
             with (
                 patch("builtins.input", side_effect=lambda _="": next(answers)),
                 patch("scope_scanner.cli._exec_oniux") as execute,

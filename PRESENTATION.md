@@ -22,6 +22,10 @@ flowchart LR
 
 ## Engineering controls
 
+- **Team workflows:** the first menu separates Red active assessment, Blue passive detection/regression, and the full Purple pipeline instead of exposing one undifferentiated option list.
+- **Detection Studio:** Blue and Purple emit validated Sigma, YARA, Suricata, and bpftrace artifacts with ATT&CK mappings and positive/negative fixtures.
+- **Evidence and confidence:** a scoped graph exposes deterministic attack paths, while independent-evidence scoring explains why a finding should be trusted.
+- **Regression Lab:** `--compare` produces fixed/new/regressed/unchanged JSON and HTML instead of asking reviewers to diff raw scans manually.
 - **Universal discovery:** phased TLS/DNS/cloud/web/fuzz modules share scope-filtered domains, IPs, URLs, buckets, and WAF signals.
 - **WAF exposure assessment:** active-only payload evidence distinguishes blocked probes from potential detection gaps and gives Blue Teams concrete remediations without stealth or masking.
 - **Normalization coverage:** nine controlled variants per payload family expose inconsistent decoding, parameter merging, JSON/form handling, and comment/whitespace filtering.
@@ -39,12 +43,13 @@ flowchart LR
 ## Five-minute demo
 
 1. Show `scope-scan --check-tools` and the scope file.
-2. Start a disposable nginx container and put only its `/32` address in scope.
-3. Run a direct `quick` scan and open the generated HTML.
-4. Show the color-coded prioritized findings, parsed services, HTTP evidence, binary fingerprints, and artifact links.
-5. Run `deep` without `--active` to demonstrate that intrusive modules are skipped.
-6. Enable `--active` in the lab and show Nikto findings embedded in the report.
-7. Run `make verify` and finish with the stress/coverage results.
+2. Start the interactive CLI and contrast Red, Blue, and Purple prompts.
+3. Start a disposable nginx container and put only its `/32` address in scope.
+4. Run a Blue direct `quick` scan and open the generated HTML, detection pack, and evidence graph.
+5. Show the color-coded prioritized findings, confidence, parsed services, HTTP evidence, binary fingerprints, and artifact links.
+6. Run Purple `deep` without `--active` to demonstrate that intrusive modules are skipped, then enable them only in the lab.
+7. Compare against the baseline with `--compare` and open `regression.html`.
+8. Run `make verify` and finish with the stress/coverage results.
 
 ## Talking points
 

@@ -17,6 +17,10 @@ The WAF assessment module exists for authorized purple-team validation: it docum
 - Opt-in WAF exposure assessment with payload evidence, potential detection-gap prioritization, and concrete Blue Team remediations.
 - Pinned SecLists downloads with SHA-256 integrity, wildcard-aware DNS/VHost fuzzing, and calibrated soft-404 directory/backup discovery.
 - Exact-domain, subdomain-suffix, IP, and CIDR allowlists.
+- Separate Red, Blue, and Purple workflows with team-specific interactive prompts and execution plans.
+- Detection Studio with Sigma, YARA, Suricata, bpftrace, MITRE ATT&CK mappings, and positive/negative fixtures.
+- Scoped evidence graphs, deterministic critical paths, independent-evidence confidence scoring, and regression reports.
+- Typed async backpressure primitives and a validated plugin SDK.
 - `quick`, `standard`, and `deep` profiles.
 - Direct TCP connect scanning without root-only raw socket modes.
 - Default execution of the entire scanner inside an `oniux` network namespace, with an explicit direct-mode option.
@@ -31,7 +35,7 @@ The WAF assessment module exists for authorized purple-team validation: it docum
 
 ## Setup
 
-Python 3.11+ is required. The runtime package uses `defusedxml` for hardened XML parsing; install it through the project metadata. `nmap` is the primary external scanner, and other engines are enabled automatically when present.
+Python 3.11+ is required. The runtime package uses `defusedxml` for hardened XML parsing; install dependencies through the project metadata. The verification environment additionally pins `PyYAML` so tests independently parse generated Sigma with `yaml.safe_load`. `nmap` is the primary external scanner, and other engines are enabled automatically when present.
 
 ```bash
 cd /home/outspoken/scope-scan
@@ -58,11 +62,28 @@ An exact domain does not authorize its subdomains. A leading dot authorizes subd
 python3 scanner.py
 ```
 
-Enter a domain or IP, select a profile and transport, then type `SCAN` to confirm. The target must already be present in `scope.txt`.
+The first screen selects a dedicated workflow:
+
+| Team | Interface and execution plan |
+| --- | --- |
+| **Red** | Deep profile by default, discovery and controlled exposure assessment. Active WAF/Nuclei/Nikto/APT checks require explicit confirmation. No Blue detection pack is generated. |
+| **Blue** | Standard passive posture assessment, Detection Studio, evidence graph, confidence scoring, and optional comparison with a previous `report.json`. Active modules are excluded and `--active` is ignored. |
+| **Purple** | Full Red + Blue pipeline, with the same explicit active-check confirmation. |
+
+After team selection, enter a domain or IP, profile, and transport, then type `SCAN` to confirm. The target must already be present in `scope.txt`. Blue additionally prompts for an optional baseline report.
 
 ## CLI use
 
 ```bash
+# Blue passive assessment and regression against a previous report
+python3 scanner.py example.com --team blue --scope scope.txt --profile standard --transport direct --compare reports/previous/report.json --yes
+
+# Red controlled active assessment in an authorized lab
+python3 scanner.py lab.example.com --team red --scope scope.txt --profile deep --transport direct --active --yes
+
+# Purple full pipeline; non-interactive scans default to this team
+python3 scanner.py example.com --team purple --scope scope.txt --profile deep --transport direct --yes
+
 # Direct standard scan (bypass oniux explicitly)
 python3 scanner.py example.com --scope scope.txt --profile standard --transport direct --yes
 
@@ -134,7 +155,10 @@ After module execution, ScopeScan prints a short severity-sorted list of the mos
 Artifacts are written to `reports/<UTC timestamp>_<target>/`:
 
 - `report.json` — machine-readable metadata, module results, and status counts.
-- `report.html` — standalone human-readable report.
+- `report.html` — standalone human-readable report with confidence and attack-path sections.
+- `detection/` — Blue/Purple Sigma YAML, YARA, Suricata, bpftrace, manifest, and JSONL validation fixtures.
+- `evidence_graph.json`, `.mmd`, and `.dot` — scoped graph, critical path, Mermaid, and Graphviz representations.
+- `regression.json` and `regression.html` — present with `--compare`; classify fixed, new, regressed, and unchanged findings.
 - `<module>.stdout.txt` and `<module>.stderr.txt` — raw external command output.
 - `nmap.xml` plus parsed open-port/service data, and tool-specific JSON/JSONL files where supported.
 
@@ -162,4 +186,4 @@ The production gate runs compilation, Ruff, mypy, Bandit, Semgrep (Python/securi
 
 Focused commands: `make test`, `make stress`, `make check`, and `make coverage`.
 
-See [UNIVERSAL_ARCHITECTURE.md](UNIVERSAL_ARCHITECTURE.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [TESTING.md](TESTING.md), [VALIDATION.md](VALIDATION.md), [PRESENTATION.md](PRESENTATION.md), [SUPPLY_CHAIN.md](SUPPLY_CHAIN.md), and [CHANGELOG.md](CHANGELOG.md) for trust boundaries, operating policy, the validation playbook, and a five-minute demo script.
+See [UNIVERSAL_ARCHITECTURE.md](UNIVERSAL_ARCHITECTURE.md), [ANALYSIS_DESIGN.md](ANALYSIS_DESIGN.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [TESTING.md](TESTING.md), [VALIDATION.md](VALIDATION.md), [PRESENTATION.md](PRESENTATION.md), [SUPPLY_CHAIN.md](SUPPLY_CHAIN.md), and [CHANGELOG.md](CHANGELOG.md) for trust boundaries, analysis contracts, operating policy, the validation playbook, and a five-minute demo script.
