@@ -13,6 +13,9 @@ Verified lab stack for ScopeScan 1.1.0.
 | testssl.sh | `4789cf3206c55d3308e69f73b6215ab45f3e02fa` |
 | Nikto | `312645d873478a77986627ab1fc8cffe595e85d4` (`2.6.1`) |
 | XML::Writer | `0.900` |
+| defusedxml | `0.7.1` |
+| cryptography | `51.0.1` |
+| SecLists | `0d0d3f348bf35f373f50c033c05b1ef18c92e4c3` |
 | Python verification tools | Exact versions in `requirements-dev.txt` plus security overrides in `constraints.txt` |
 
 ## Verification dependency security overrides

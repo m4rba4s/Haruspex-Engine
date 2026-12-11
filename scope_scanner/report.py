@@ -251,6 +251,28 @@ body {
 .badge-skipped { background: var(--skipped-bg); color: var(--skipped-fg); border-color: var(--skipped-br); }
 .badge-running { background: var(--running-bg); color: var(--running-fg); border-color: var(--running-br); }
 .badge-unknown { background: var(--unknown-bg); color: var(--unknown-fg); border-color: var(--unknown-br); }
+.badge-critical { background: #5f1118; color: #ffffff; border-color: #8f202c; }
+.badge-high { background: #fde2e1; color: #a31521; border-color: #f19a9e; }
+.badge-medium { background: #fff1cc; color: #855d00; border-color: #e7c55c; }
+.badge-low { background: #e5efff; color: #2059a6; border-color: #a9c5ef; }
+.badge-info { background: #e2f5f6; color: #17656b; border-color: #a0d5da; }
+
+.findings { display: grid; gap: 10px; }
+.finding {
+  border-left: 4px solid var(--border);
+  background: var(--surface-alt);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.finding-critical { border-left-color: #8f202c; }
+.finding-high { border-left-color: #d94a54; }
+.finding-medium { border-left-color: #d5a721; }
+.finding-low { border-left-color: #4d83c5; }
+.finding-info { border-left-color: #45a5ad; }
+.finding h3 { display: inline; font-size: 15px; margin-left: 8px; overflow-wrap: anywhere; }
+.finding-source { color: var(--muted); font-size: 12px; margin-left: 8px; }
+.finding p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.finding-recommendation { color: var(--muted); }
 
 .modules { display: grid; gap: 16px; }
 
@@ -721,6 +743,39 @@ def _render_modules(results: Sequence[Any]) -> str:
     )
 
 
+def _render_findings(findings: Any) -> str:
+    if not isinstance(findings, Sequence) or isinstance(findings, (str, bytes, bytearray)):
+        findings = []
+    if not findings:
+        return (
+            '<section class="card" id="findings"><h2>Prioritized findings</h2>'
+            '<p class="empty">No prioritized findings.</p></section>'
+        )
+    cards: list[str] = []
+    allowed_severities = {"critical", "high", "medium", "low", "info"}
+    for finding in findings:
+        if not isinstance(finding, Mapping):
+            continue
+        severity = _text(finding.get("severity")).lower()
+        if severity not in allowed_severities:
+            severity = "info"
+        title = _escape(finding.get("title") or "Untitled finding")
+        source = _escape(finding.get("source") or "unknown")
+        evidence = _escape(finding.get("evidence") or "No evidence supplied")
+        recommendation = _escape(finding.get("recommendation") or "Review the evidence")
+        category = _escape(finding.get("category") or "general")
+        cards.append(
+            f'<article class="finding finding-{severity}">'
+            f'<span class="badge badge-{severity}">{_escape(severity)}</span>'
+            f'<h3>{title}</h3><span class="finding-source">{source} · {category}</span>'
+            f'<p>{evidence}</p><p class="finding-recommendation">{recommendation}</p></article>'
+        )
+    return (
+        '<section class="card" id="findings"><h2>Prioritized findings</h2>'
+        '<div class="findings">' + "".join(cards) + "</div></section>"
+    )
+
+
 def _render_generated_files(value: Any) -> str:
     """Render the optional ``generated_files`` section."""
 
@@ -803,6 +858,7 @@ def render_html(report: Mapping[str, Any]) -> str:
     masthead_meta_html = "".join(masthead_meta)
     metadata_html = _render_metadata(metadata)
     summary_html = _render_summary(summary, counts, len(results))
+    findings_html = _render_findings(report.get("findings"))
     modules_html = _render_modules(results)
     generated_files_html = _render_generated_files(report.get("generated_files"))
     module_count_html = _escape(len(results))
@@ -840,6 +896,7 @@ def render_html(report: Mapping[str, Any]) -> str:
   <h2>Summary</h2>
   {summary_html}
 </section>
+{findings_html}
 <section class="card" id="modules">
   <h2>Modules ({module_count_html})</h2>
   {modules_html}

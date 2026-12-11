@@ -4,6 +4,11 @@ ScopeScan is a modular, scope-limited TCP/DNS/HTTP/TLS assessment runner for aut
 
 ## Capabilities
 
+- Phased discovery with inter-module domain/IP/URL exchange and atomic `--resume` checkpoints.
+- CT/TLS SAN/CN, validity/chain/legacy protocol, deep DNS/SPF/DMARC/AXFR, and dangling-CNAME audits.
+- Non-destructive AWS/GCS/Azure/DigitalOcean/R2 bucket discovery with verified public-listing classification.
+- WAF/CDN fingerprinting, adaptive request budgets, multi-port posture, CORS/CSP/HSTS, robots/sitemap, and JS/API/secret mining.
+- Pinned SecLists downloads with SHA-256 integrity, wildcard-aware DNS/VHost fuzzing, and calibrated soft-404 directory/backup discovery.
 - Exact-domain, subdomain-suffix, IP, and CIDR allowlists.
 - `quick`, `standard`, and `deep` profiles.
 - Direct TCP connect scanning without root-only raw socket modes.
@@ -11,6 +16,7 @@ ScopeScan is a modular, scope-limited TCP/DNS/HTTP/TLS assessment runner for aut
 - Built-in DNS, HTTP(S), and TLS fingerprint modules.
 - Automatic detection of `nmap`, `httpx`, `subfinder`, `dnsx`, `testssl.sh`, `nuclei`, and `nikto`.
 - Missing optional tools are reported as `skipped`.
+- Prioritized CRITICAL/HIGH/MEDIUM/LOW/INFO findings with colored terminal output, remediation guidance, and matching HTML badges.
 - Raw stdout/stderr artifacts, bounded structured findings, redacted JSON, and escaped self-contained HTML reporting.
 - Absolute executable pinning with SHA-256 provenance, minimal subprocess environments, output quotas, and process-group cancellation.
 - Owner-only artifact permissions, atomic report writes, and unique collision-resistant run directories.
@@ -63,6 +69,18 @@ python3 scanner.py example.com --scope scope.txt --profile deep --active --yes
 python3 scanner.py example.com --scope scope.txt --profile deep --transport oniux --active --yes
 ```
 
+## Resume and discovery pipeline
+
+Modules run in phases: DNS/discovery, web services, enrichment, calibrated fuzzing, and active checks. `DiscoveryStore` deduplicates and scope-filters module outputs, feeding new domains, URLs, and service evidence into later phases. Every completed module updates `checkpoint.json` with results, discoveries, and target/scope fingerprints.
+
+Resume an interrupted run without repeating completed modules:
+
+```bash
+scope-scan example.com --scope scope.txt --profile deep --active -y --resume /path/to/run-directory
+```
+
+`-y` confirms execution and allows required SecLists downloads. Without it, missing wordlists trigger an interactive download prompt.
+
 The automatic supervisor preserves CLI arguments and places built-in Python network operations and external tools in the same attested network namespace. Startup has a 60-second readiness deadline, and `--no-private-tmp` keeps scope/report paths visible to both processes. Use `--transport direct` only when direct networking is intended.
 
 `oniux` is experimental and requires Linux user/network namespaces, a TUN device, and a working Tor environment. Its upstream example is:
@@ -85,6 +103,10 @@ Put the built executable on `PATH` under the name `oniux`. The installer pins up
 | `deep` | Standard modules and nmap all TCP ports with `default` scripts excluding `external` and `broadcast` categories. Nuclei HTTP/HTTPS and Nikto are skipped unless `--active` is explicitly supplied |
 
 External modules have exact process-group timeouts; built-in modules use bounded resolver subprocesses and monotonic socket budgets. `--workers` is limited to 1–4 and defaults to 2. The default module timeout is 600 seconds. Nuclei has a separate 1800-second budget because thousands of templates can legitimately require a long run; tune it with `--nuclei-timeout` and `--nuclei-rate` (default 25 requests/second). `--max-artifact-mb` limits each output file to 64 MiB by default. Active Nuclei runs low/medium/high/critical templates, excludes `dos`, `fuzz`, and `intrusive` tags plus multi-step workflows, disables template redirects, and disables Interactsh callbacks. Active Nikto uses its full lab-oriented test database and can attempt state-changing or default-credential checks; keep it restricted to the intended test environment.
+
+## Prioritized findings
+
+After module execution, ScopeScan prints a short severity-sorted list of the most actionable results. ANSI colors follow severity and can be disabled with `--no-color` or the `NO_COLOR` environment variable. `--findings-limit` defaults to 12 and accepts 1–100. The same findings appear in JSON and as colored cards in `report.html`, with source, evidence, category, and remediation. Open ports are labelled as exposure observations rather than confirmed vulnerabilities.
 
 ## Reports
 
@@ -119,4 +141,4 @@ The production gate runs compilation, Ruff, mypy, Bandit, Semgrep (Python/securi
 
 Focused commands: `make test`, `make stress`, `make check`, and `make coverage`.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [TESTING.md](TESTING.md), [VALIDATION.md](VALIDATION.md), [PRESENTATION.md](PRESENTATION.md), [SUPPLY_CHAIN.md](SUPPLY_CHAIN.md), and [CHANGELOG.md](CHANGELOG.md) for trust boundaries, operating policy, the validation playbook, and a five-minute demo script.
+See [UNIVERSAL_ARCHITECTURE.md](UNIVERSAL_ARCHITECTURE.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [TESTING.md](TESTING.md), [VALIDATION.md](VALIDATION.md), [PRESENTATION.md](PRESENTATION.md), [SUPPLY_CHAIN.md](SUPPLY_CHAIN.md), and [CHANGELOG.md](CHANGELOG.md) for trust boundaries, operating policy, the validation playbook, and a five-minute demo script.

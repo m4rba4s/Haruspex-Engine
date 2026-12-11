@@ -15,6 +15,8 @@ from pathlib import Path
 
 import defusedxml.ElementTree as ET
 
+from . import __version__
+from .discovery import DiscoveryStore
 from .endpoint import _resolve_direct
 from .models import ModuleResult
 from .runner import run_command
@@ -56,6 +58,8 @@ class ScanContext:
     approved_addresses: list[str] = field(default_factory=list)
     scope: Scope | None = None
     nuclei_templates: Path | None = None
+    discoveries: DiscoveryStore | None = None
+    auto_download: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,7 +171,7 @@ def _http_probe(context: ScanContext, scheme: str, port: int, deadline: float) -
             "/",
             headers={
                 "Host": format_url_host(context.target),
-                "User-Agent": "ScopeScan/1.0 authorized-assessment",
+                "User-Agent": f"ScopeScan/{__version__} authorized-assessment",
                 "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.1",
                 "Connection": "close",
             },

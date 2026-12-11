@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import hashlib
 import os
 import secrets
@@ -15,11 +14,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
+from .checkpoint import CheckpointStore
+from .discovery import DiscoveryStore
 from .endpoint import require_approved_addresses, resolve_endpoint
+from .findings import collect_findings, format_terminal_findings, summarize_findings
 from .models import utc_now
-from .modules import ScanContext, available_modules, execute_module
+from .modules import ScanContext
+from .orchestrator import build_execution_plan, execute_phases
 from .report import write_reports
-from .runner import terminate_active_processes
 from .scope import Scope, ScopeError
 
 _PROFILES = ("quick", "standard", "deep")
@@ -42,11 +44,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--nuclei-rate", type=int, default=25, help="Nuclei request rate limit (1-100)")
     parser.add_argument("--nuclei-templates", type=Path, help="Pinned nuclei-templates directory")
     parser.add_argument("--max-artifact-mb", type=int, default=64, help="Per-file artifact limit in MiB (1-1024)")
+    parser.add_argument("--findings-limit", type=int, default=12, help="Maximum prioritized findings displayed (1-100)")
+    parser.add_argument("--no-color", action="store_true", help="Disable ANSI colors in terminal findings")
     parser.add_argument("--active", action="store_true", help="Enable active Nuclei/Nikto checks in deep profile")
     parser.add_argument(
         "--allow-private", action="store_true", help="Allow domain targets resolving to non-public addresses"
     )
-    parser.add_argument("--yes", action="store_true", help="Confirm authorization and non-interactive execution")
+    parser.add_argument(
+        "-y", "--yes", "--auto-download", action="store_true", help="Confirm execution and download required wordlists"
+    )
+    parser.add_argument("--resume", type=Path, help="Resume from a report directory or checkpoint.json")
     parser.add_argument("--check-tools", action="store_true", help="List optional scanner dependencies and exit")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -86,6 +93,8 @@ def _validate_args(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
         parser.error("--nuclei-rate must be between 1 and 100")
     if not 1 <= args.max_artifact_mb <= 1024:
         parser.error("--max-artifact-mb must be between 1 and 1024")
+    if not 1 <= args.findings_limit <= 100:
+        parser.error("--findings-limit must be between 1 and 100")
     if args.profile not in _PROFILES:
         parser.error(f"profile must be one of: {', '.join(_PROFILES)}")
     if args.transport not in _TRANSPORTS:
@@ -152,13 +161,19 @@ def _exec_oniux(args: argparse.Namespace) -> int:
         str(args.nuclei_rate),
         "--max-artifact-mb",
         str(args.max_artifact_mb),
+        "--findings-limit",
+        str(args.findings_limit),
     ]
+    if args.no_color:
+        child_arguments.append("--no-color")
     if args.nuclei_templates:
         child_arguments.extend(["--nuclei-templates", str(args.nuclei_templates.resolve())])
     if args.active:
         child_arguments.append("--active")
     if args.allow_private:
         child_arguments.append("--allow-private")
+    if args.resume:
+        child_arguments.extend(["--resume", str(args.resume.resolve())])
     if args.yes:
         child_arguments.append("--yes")
     command = [oniux, "--no-private-tmp", sys.executable, str(script), *child_arguments]
@@ -273,27 +288,46 @@ def main(argv: list[str] | None = None) -> int:
             print("Cancelled")
             return 2
 
-    output_root = args.output.resolve()
-    try:
-        output_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # Owner-only report storage is intentional, not world-accessible.
-        os.chmod(output_root, 0o700)  # nosemgrep
-    except OSError as exc:
-        parser.exit(2, f"scope-scan: cannot prepare report root: {exc}\n")
-    output_dir: Path | None = None
-    for _ in range(5):
-        timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
-        candidate = output_root / f"{timestamp}_{_safe_target_name(target)}_{secrets.token_hex(8)}"
+    completed: set[str] = set()
+    initial_results: list[dict] = []
+    discoveries = DiscoveryStore(scope)
+    if args.resume:
+        checkpoint_path = args.resume / "checkpoint.json" if args.resume.is_dir() else args.resume
+        if not checkpoint_path.is_file():
+            parser.exit(2, f"scope-scan: checkpoint not found: {checkpoint_path}\n")
+        checkpoint = CheckpointStore(checkpoint_path, target, scope)
         try:
-            candidate.mkdir(mode=0o700)
-        except FileExistsError:
-            continue
+            state = checkpoint.load()
+        except ScopeError as exc:
+            parser.exit(2, f"scope-scan: {exc}\n")
+        completed = set(state["completed_modules"])
+        initial_results = state["results"]
+        discoveries.restore(state["discoveries"])
+        output_dir = checkpoint_path.parent
+    else:
+        output_root = args.output.resolve()
+        try:
+            output_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            # Owner-only report storage is intentional, not world-accessible.
+            os.chmod(output_root, 0o700)  # nosemgrep
         except OSError as exc:
-            parser.exit(2, f"scope-scan: cannot create report directory: {exc}\n")
-        output_dir = candidate
-        break
-    if output_dir is None:
-        parser.exit(2, "scope-scan: could not allocate a unique report directory\n")
+            parser.exit(2, f"scope-scan: cannot prepare report root: {exc}\n")
+        output_dir = None
+        for _ in range(5):
+            timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+            candidate = output_root / f"{timestamp}_{_safe_target_name(target)}_{secrets.token_hex(8)}"
+            try:
+                candidate.mkdir(mode=0o700)
+            except FileExistsError:
+                continue
+            except OSError as exc:
+                parser.exit(2, f"scope-scan: cannot create report directory: {exc}\n")
+            output_dir = candidate
+            break
+        if output_dir is None:
+            parser.exit(2, "scope-scan: could not allocate a unique report directory\n")
+        checkpoint = CheckpointStore(output_dir / "checkpoint.json", target, scope)
+
     nuclei_templates = args.nuclei_templates
     default_templates = Path.home() / "tools" / "nuclei-templates"
     if nuclei_templates is None and default_templates.is_dir():
@@ -312,8 +346,11 @@ def main(argv: list[str] | None = None) -> int:
         approved_addresses=approved_addresses,
         scope=scope,
         nuclei_templates=nuclei_templates,
+        discoveries=discoveries,
+        auto_download=args.yes,
     )
-    modules = available_modules(context)
+    execution_plan = build_execution_plan(context)
+    modules = [module for phase in execution_plan for module in phase.modules]
     try:
         binary_fingerprints = _fingerprint_binaries(modules, context)
     except ScopeError as exc:
@@ -324,27 +361,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Scope: {args.scope.resolve()} | workers: {args.workers}")
     print(f"Artifacts: {output_dir}")
 
-    results = []
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=args.workers)
-    futures = {}
-    try:
-        futures = {executor.submit(execute_module, module, context): module for module in modules}
-        for future in concurrent.futures.as_completed(futures):
-            module = futures[future]
-            try:
-                result = future.result()
-            except Exception as exc:
-                parser.exit(1, f"scope-scan: internal module failure in {module.name}: {exc}\n")
-            results.append(result)
-            print(f"[{result.status:7}] {result.name:14} {result.summary or result.error or ''}")
-    except BaseException:
-        terminate_active_processes()
-        for future in futures:
-            future.cancel()
-        executor.shutdown(wait=False, cancel_futures=True)
-        raise
-    else:
-        executor.shutdown(wait=True)
+    results = execute_phases(context, execution_plan, checkpoint, completed, initial_results)
 
     results.sort(key=lambda item: item.name)
     counts = Counter(result.status for result in results)
@@ -359,6 +376,11 @@ def main(argv: list[str] | None = None) -> int:
         "nikto.json",
     )
     generated_files = {name: name for name in artifact_names if (output_dir / name).is_file()}
+    result_payloads = [result.to_dict() for result in results]
+    discovery_snapshot = discoveries.snapshot()
+    prioritized_findings = collect_findings(result_payloads, active=args.active, limit=args.findings_limit)
+    finding_counts = summarize_findings(prioritized_findings)
+    use_color = not args.no_color and sys.stdout.isatty() and "NO_COLOR" not in os.environ
     report = {
         "metadata": {
             "tool": "ScopeScan",
@@ -376,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
             "nuclei_rate": args.nuclei_rate,
             "nuclei_templates": str(nuclei_templates) if nuclei_templates else None,
             "active": args.active,
+            "resume_from": str(args.resume) if args.resume else None,
+            "discoveries_count": len(discoveries),
             "max_artifact_mb": args.max_artifact_mb,
             "allow_private": args.allow_private,
             "approved_addresses": approved_addresses,
@@ -384,10 +408,15 @@ def main(argv: list[str] | None = None) -> int:
             "oniux_namespace": os.environ.get("SCOPE_SCAN_ONIUX_ACTIVE") == "1",
         },
         "summary": {status: counts.get(status, 0) for status in ("success", "error", "timeout", "skipped")},
-        "results": [result.to_dict() for result in results],
+        "findings_summary": finding_counts,
+        "findings": prioritized_findings,
+        "discoveries": discovery_snapshot[:5000],
+        "discoveries_truncated": len(discovery_snapshot) > 5000,
+        "results": result_payloads,
         "generated_files": generated_files,
     }
     paths = write_reports(report, output_dir)
+    print(format_terminal_findings(prioritized_findings, use_color=use_color))
     print(f"JSON report: {paths['json']}")
     print(f"HTML report: {paths['html']}")
     return 1 if counts.get("error") or counts.get("timeout") else 0

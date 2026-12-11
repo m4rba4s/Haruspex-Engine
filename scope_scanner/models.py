@@ -22,6 +22,7 @@ class ModuleResult:
     summary: str = ""
     error: str | None = None
     data: Any = None
+    discoveries: list[dict[str, Any]] = field(default_factory=list)
 
     def finish(self, status: str, summary: str = "", error: str | None = None) -> None:
         self.status = status

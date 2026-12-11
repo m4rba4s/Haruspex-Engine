@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0 — Universal assessment pipeline
+
+- Added phased orchestration with a thread-safe scope-enforcing `DiscoveryStore` and inter-module domain/IP/URL exchange.
+- Added atomic checkpoints, target/scope fingerprints, and `--resume` continuation without re-running completed modules.
+- Added CT/TLS SAN/CN, certificate validity/chain/legacy protocol, scoped origin correlation, deep DNS/SPF/DMARC/AXFR, and dangling-CNAME audits.
+- Added non-destructive multi-cloud bucket discovery, public-listing verification, WAF/CDN fingerprinting, adaptive request budgets, multi-port web posture, robots/sitemap, JS API and secret mining.
+- Added pinned SecLists downloads with integrity manifests, wildcard-aware DNS fuzzing, VHost discovery, and calibrated directory/backup fuzzing.
+- Added critical findings for public buckets, takeover candidates, sensitive files, origin correlations, and JavaScript secrets.
+
+## 1.2.0 — Prioritized findings
+
+- Added normalized CRITICAL/HIGH/MEDIUM/LOW/INFO findings from Nuclei, Nikto, Nmap, and HTTP evidence.
+- Added conservative exposure analysis, deduplication, practical remediation, and a configurable `--findings-limit`.
+- Added colored terminal output with `--no-color`/`NO_COLOR` support and matching severity badges in standalone HTML reports.
+
 ## 1.1.0 — Production hardening
 
 ### Added

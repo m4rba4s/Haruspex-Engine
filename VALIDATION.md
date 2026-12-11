@@ -1,7 +1,7 @@
 # Validation Record
 
 Validation date: 2026-12-11  
-Release candidate: ScopeScan 1.1.0
+Release: ScopeScan 2.0.0 — Universal assessment pipeline
 
 ## Automated quality gate
 
@@ -11,47 +11,59 @@ Command: `make verify`
 | --- | --- |
 | Python compilation | Passed |
 | Ruff lint | Passed, zero findings |
-| mypy | Passed, zero errors in 10 source files |
+| mypy | Passed, zero errors in 20 source files |
 | Bandit | Passed, zero findings |
-| Custom sink/SAST audit | Passed, zero high-signal sinks or hardcoded secrets |
-| Semgrep | Passed: 205 Python/security/OWASP/CWE rules, zero findings |
+| Custom sink/SAST audit | Zero dangerous sinks; 5 reviewed diagnostic TLS warnings documented in `SECURITY.md` |
+| Semgrep | Passed: 205 Python/security/OWASP/CWE rules on 20 files, zero findings |
 | pip-audit | Passed: no known vulnerabilities in the installed verification environment |
-| Unit/integration/adversarial tests | 172/172 passed |
+| Unit/integration/adversarial tests | **383/383 passed** |
 | Stress tests | Parallel commands, parallel timeout kills, concurrent same-target scans, atomic report races, 1,000-module report |
-| Branch coverage | **89% overall**, 97% modules, 86% CLI; configured minimum 85% |
-| Wheel build | `scope_scan-1.1.0-py3-none-any.whl` built successfully |
+| Branch coverage | **88% overall**, 99% DNS audit, 97% web audit and core modules |
+| Wheel build | `scope_scan-2.0.0-py3-none-any.whl` built successfully |
 | Git whitespace validation | `git diff --check` passed |
 
 Private SAST evidence: `reports/security/`.
 
-## Disposable-target integration
+## Universal integration validation
 
-Target: isolated `nginx:alpine` container on `172.17.0.2/32`; container removed after the test.
+Target: isolated `nginx:alpine` container with a local copy of the example.com homepage on `172.17.0.2/32`; container removed after the test.
 
-Profile: `deep --transport direct --active --workers 3`  
-Nuclei corpus: pinned `v10.5.4` at `/home/outspoken/tools/nuclei-templates`  
-Test rate: 100 requests/second to keep the local validation bounded.
+Profile: `deep --transport direct --active -y --workers 3`
+Nuclei corpus: pinned `v10.5.4` at `/home/outspoken/tools/nuclei-templates`.
 
 | Result | Count |
 | --- | --- |
 | success | 7 |
-| skipped (expected closed TLS) | 2 |
+| skipped (expected closed TLS / IP-only modules) | 2 |
 | error | 0 |
 | timeout | 0 |
 
 Verified evidence:
 
-- Nmap parsed one open TCP port and emitted valid XML.
-- Broadcast and external Nmap script categories were absent.
-- Nikto produced seven structured findings embedded in the report.
-- Both Nuclei modules completed with workflow execution disabled and the pinned corpus path recorded.
+- Discovery, web-services, fuzzing, and active phases completed.
+- Fuzzing completed with zero false-positive content findings.
+- Nmap parsed one open TCP port and emitted valid XML without broadcast/external scripts.
+- Nikto produced seven structured findings; prioritized output was deduplicated by severity.
+- Nuclei completed both HTTP modules using the pinned corpus and disabled workflows.
 - Binary SHA-256 fingerprints were present for all executed engines.
 - Run directory mode was `0700`; report file mode was `0600`.
 - All expected generated artifact links were present.
 
 Final integration report:
 
-`/tmp/opencode/scope-scan-reports/20261211T073325.214533Z_172.17.0.2_1921e9358fb36ec1/report.html`
+`/tmp/opencode/scope-scan-reports/20261211T101647.772154Z_172.17.0.2_dbd15cdc58843983/report.html`
+
+## Resume validation
+
+The same target, scope, and checkpoint were executed again with `--resume`. No module phase ran a second time; the report was regenerated from the persisted results and discoveries.
+
+## Read-only TLS/DNS validation
+
+`example.com` was queried only through bounded DoH, CT, and TLS handshakes, without fuzzing or active vulnerability engines:
+
+- DNS audit: 9 records, zero dangling CNAME candidates.
+- TLS audit: one certificate retrieved with SAN/CN and chain metadata.
+- CT fallback path includes crt.sh and CertSpotter with bounded responses.
 
 ## Oniux validation
 
@@ -67,4 +79,4 @@ make install-dev
 make verify
 ```
 
-See `TESTING.md` for the disposable-container procedure and `SUPPLY_CHAIN.md` for exact component revisions and the documented upstream template-validation exception.
+See `UNIVERSAL_ARCHITECTURE.md`, `TESTING.md`, and `SUPPLY_CHAIN.md` for module contracts, integration procedure, and exact component revisions.

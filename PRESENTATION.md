@@ -22,6 +22,8 @@ flowchart LR
 
 ## Engineering controls
 
+- **Universal discovery:** phased TLS/DNS/cloud/web/fuzz modules share scope-filtered domains, IPs, URLs, buckets, and WAF signals.
+- **Resilience:** atomic checkpoints and `--resume` continue interrupted engagements without repeating completed modules.
 - **Scope:** exact domains, suffixes, IP/CIDR, real endpoint preflight, discovery filtering.
 - **Execution:** absolute binary paths, SHA-256 provenance, no shell, minimal environment.
 - **Availability:** bounded workers, exact process-group timeouts, output quotas, cancellation cleanup.
@@ -35,7 +37,7 @@ flowchart LR
 1. Show `scope-scan --check-tools` and the scope file.
 2. Start a disposable nginx container and put only its `/32` address in scope.
 3. Run a direct `quick` scan and open the generated HTML.
-4. Show parsed services, HTTP evidence, binary fingerprints, and artifact links.
+4. Show the color-coded prioritized findings, parsed services, HTTP evidence, binary fingerprints, and artifact links.
 5. Run `deep` without `--active` to demonstrate that intrusive modules are skipped.
 6. Enable `--active` in the lab and show Nikto findings embedded in the report.
 7. Run `make verify` and finish with the stress/coverage results.

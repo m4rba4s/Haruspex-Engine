@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 from scope_scanner import cli
 from scope_scanner.models import ModuleResult
 from scope_scanner.modules import ScanContext, ScanModule
+from scope_scanner.orchestrator import ExecutionPhase
 from scope_scanner.scope import ScopeError
 
 
@@ -32,7 +33,7 @@ class MainIntegrationTests(unittest.TestCase):
                 return result
 
             module = ScanModule("demo", "quick", None, False, successful)
-            with patch("scope_scanner.cli.available_modules", return_value=[module]):
+            with patch("scope_scanner.cli.build_execution_plan", return_value=[ExecutionPhase("test", (module,))]):
                 code = cli.main(
                     [
                         "127.0.0.1",
@@ -60,9 +61,9 @@ class MainIntegrationTests(unittest.TestCase):
 
             module = ScanModule("broken", "quick", None, False, broken)
             with (
-                patch("scope_scanner.cli.available_modules", return_value=[module]),
-                patch("scope_scanner.cli.execute_module", side_effect=RuntimeError("executor boom")),
-                patch("scope_scanner.cli.terminate_active_processes") as terminate,
+                patch("scope_scanner.cli.build_execution_plan", return_value=[ExecutionPhase("test", (module,))]),
+                patch("scope_scanner.orchestrator.execute_module", side_effect=RuntimeError("executor boom")),
+                patch("scope_scanner.orchestrator.terminate_active_processes") as terminate,
                 self.assertRaises(SystemExit) as raised,
             ):
                 cli.main(
@@ -101,6 +102,7 @@ class MainIntegrationTests(unittest.TestCase):
                             "nuclei_timeout": 1800,
                             "nuclei_rate": 25,
                             "max_artifact_mb": 64,
+                            "findings_limit": 12,
                             "profile": "standard",
                             "transport": "direct",
                             **dict((key.lstrip("-").replace("-", "_"), int(value)) for key, value in [arguments]),
@@ -148,6 +150,9 @@ class OniuxSupervisorTests(unittest.TestCase):
             nuclei_rate=25,
             nuclei_templates=None,
             max_artifact_mb=64,
+            findings_limit=12,
+            no_color=False,
+            resume=None,
             active=False,
             allow_private=False,
             yes=True,

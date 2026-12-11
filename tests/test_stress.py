@@ -13,6 +13,7 @@ from unittest.mock import patch
 from scope_scanner import cli
 from scope_scanner.models import ModuleResult
 from scope_scanner.modules import ScanContext, ScanModule
+from scope_scanner.orchestrator import ExecutionPhase
 from scope_scanner.report import render_html, write_reports
 from scope_scanner.runner import run_command
 from scope_scanner.scope import ScopeError, normalize_target
@@ -84,7 +85,7 @@ class ConcurrencyStressTests(unittest.TestCase):
                 str(root / "reports"),
                 "--yes",
             ]
-            with patch("scope_scanner.cli.available_modules", return_value=[module]):
+            with patch("scope_scanner.cli.build_execution_plan", return_value=[ExecutionPhase("test", (module,))]):
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
                     codes = list(executor.map(lambda _: cli.main(arguments), range(2)))
             self.assertEqual(codes, [0, 0])

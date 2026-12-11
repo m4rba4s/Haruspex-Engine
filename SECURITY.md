@@ -26,6 +26,10 @@ Deep profile skips Nuclei and Nikto by default. `--active` enables their lab-ori
 - Nikto JSON: 32 MiB parser cap.
 - Nuclei JSONL: 32 MiB and 1,000 inline finding caps; full data remains in the private artifact.
 
+## Accepted analysis exceptions
+
+Diagnostic TLS probes may retrieve a certificate without trusting it so SAN/CN, expiry, fingerprints, and self-signed candidates can be analyzed. This is explicitly marked as `not-verified`; a separate default-context handshake records actual chain verification. Custom SAST warnings for these two diagnostic calls are reviewed and accepted, not silently ignored. Semgrep suppressions are limited to HTTPS clients that use the default verifying SSL context and to the intentional owner-only report directory.
+
 ## Remaining trust considerations
 
 Third-party scanners are complex independent network clients. Absolute paths and hashes provide execution provenance, not sandboxing. For high-assurance engagements, run the entire product in a dedicated VM or container and enforce egress firewall rules for approved endpoints. Oniux is experimental upstream software and should be updated and verified independently.

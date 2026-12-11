@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
+from . import __version__
 from .runner import _clean_environment
 from .scope import Scope, ScopeError
 
@@ -53,7 +54,7 @@ def _doh_query(target: str, query_type: str, timeout: int) -> list[str]:
         connection.request(
             "GET",
             f"/resolve?name={quote(target)}&type={query_type}",
-            headers={"Accept": "application/dns-json", "User-Agent": "ScopeScan/1.0 endpoint-preflight"},
+            headers={"Accept": "application/dns-json", "User-Agent": f"ScopeScan/{__version__} endpoint-preflight"},
         )
         response = connection.getresponse()
         payload = response.read(262144)

@@ -4,10 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scope-scan"
-version = "1.1.0"
+version = "2.0.0"
 description = "Authorized scope-limited security assessment runner"
 requires-python = ">=3.11"
-dependencies = ["defusedxml==0.7.1"]
+dependencies = [
+    "defusedxml==0.7.1",
+    "cryptography==51.0.1",
+]
 
 [project.scripts]
 scope-scan = "scope_scanner.cli:main"
