@@ -1,0 +1,10 @@
+# Exact domains
+example.com
+
+# All subdomains, but not the apex domain
+.example.org
+
+# Individual addresses and networks
+192.0.2.10
+198.51.100.0/24
+2001:db8::/32

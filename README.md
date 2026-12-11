@@ -1,0 +1,115 @@
+# ScopeScan
+
+ScopeScan is a modular, scope-limited TCP/DNS/HTTP/TLS assessment runner for authorized security work. It provides an interactive menu and a non-interactive CLI, runs independent modules concurrently, enforces per-module timeouts, and produces JSON plus self-contained HTML reports.
+
+## Capabilities
+
+- Exact-domain, subdomain-suffix, IP, and CIDR allowlists.
+- `quick`, `standard`, and `deep` profiles.
+- Direct TCP connect scanning without root-only raw socket modes.
+- Default execution of the entire scanner inside an `oniux` network namespace, with an explicit direct-mode option.
+- Built-in DNS, HTTP(S), and TLS fingerprint modules.
+- Automatic detection of `nmap`, `httpx`, `subfinder`, `dnsx`, `testssl.sh`, `nuclei`, and `nikto`.
+- Missing optional tools are reported as `skipped`.
+- Raw stdout/stderr artifacts, JSON results, and escaped HTML reporting.
+- No shell interpolation or redirect following outside the declared target. Exploit- and credential-capable Nuclei/Nikto checks run only with explicit `--active`.
+
+## Setup
+
+Python 3.11+ is required; the scanner itself uses only the standard library. `nmap` is the primary external scanner. Install other tools to enable their modules.
+
+```bash
+cd /home/outspoken/scope-scan
+python3 scanner.py --check-tools
+cp scope.example.txt scope.txt
+```
+
+Edit `scope.txt` before scanning. Use exact entries or explicit suffixes/networks:
+
+```text
+example.com
+.example.com
+192.0.2.10
+198.51.100.0/24
+2001:db8::/32
+```
+
+An exact domain does not authorize its subdomains. A leading dot authorizes subdomains but excludes the apex. An IP target must fall within an allowed IP/CIDR entry. Before modules start, domain A/AAAA results are checked against the endpoint policy. Non-public addresses require either a matching IP/CIDR scope entry or explicit `--allow-private`. Direct mode uses a bounded system-resolver subprocess; oniux mode uses bounded DNS-over-HTTPS preflight so synthetic onionmasq addresses are not mistaken for real endpoints.
+
+## Interactive use
+
+```bash
+python3 scanner.py
+```
+
+Enter a domain or IP, select a profile and transport, then type `SCAN` to confirm. The target must already be present in `scope.txt`.
+
+## CLI use
+
+```bash
+# Direct standard scan (bypass oniux explicitly)
+python3 scanner.py example.com --scope scope.txt --profile standard --transport direct --yes
+
+# Quick direct scan with one worker
+python3 scanner.py 192.0.2.10 --scope scope.txt --profile quick --transport direct --workers 1 --yes
+
+# Deep scan through oniux (the default transport), including active lab checks
+python3 scanner.py example.com --scope scope.txt --profile deep --active --yes
+
+# Explicit equivalent with automatic namespace wrapping
+python3 scanner.py example.com --scope scope.txt --profile deep --transport oniux --active --yes
+```
+
+The automatic supervisor preserves CLI arguments and places built-in Python network operations and external tools in the same attested network namespace. Startup has a 60-second readiness deadline, and `--no-private-tmp` keeps scope/report paths visible to both processes. Use `--transport direct` only when direct networking is intended.
+
+`oniux` is experimental and requires Linux user/network namespaces, a TUN device, and a working Tor environment. Its upstream example is:
+
+```bash
+git clone --branch v0.15.0 --depth 1 https://gitlab.torproject.org/tpo/core/oniux.git
+cd oniux
+cargo build
+./target/debug/oniux curl https://check.torproject.org
+```
+
+Put the built executable on `PATH` under the name `oniux`. The installer pins upstream `v0.15.0`; the original GitHub link is an older mirror. ScopeScan's oniux profile intentionally uses `NMAP_UNPRIVILEGED=1` and `nmap -sT -Pn -n`; it does not attempt UDP, ICMP host discovery, or privileged SYN scans through Tor. Onionmasq returns synthetic A/AAAA addresses, which are explicitly labelled in DNS and Nmap report data. External services can limit or block Tor traffic, and TCP scans may be slower or incomplete. Those conditions appear in module output rather than being hidden.
+
+## Profiles
+
+| Profile | Modules |
+| --- | --- |
+| `quick` | DNS, HTTP(S), TLS, nmap top 100 TCP ports |
+| `standard` | Quick modules, nmap top 1000 with default scripts, plus available `httpx`, `subfinder`, `dnsx`, and `testssl.sh` |
+| `deep` | Standard modules and nmap all TCP ports with `default,safe` scripts. Nuclei HTTP/HTTPS and Nikto are skipped unless `--active` is explicitly supplied |
+
+External modules have exact process-group timeouts; built-in modules use bounded resolver subprocesses and monotonic socket budgets. `--workers` is limited to 1–4 and defaults to 2. The default module timeout is 600 seconds. Nuclei has a separate 1800-second budget because thousands of templates can legitimately require a long run; tune it with `--nuclei-timeout` and `--nuclei-rate` (default 25 requests/second). Active Nuclei runs low/medium/high/critical templates, excludes `dos`, `fuzz`, and `intrusive` tags, disables template redirects, and disables Interactsh callbacks. Active Nikto uses its full lab-oriented test database and can attempt state-changing or default-credential checks; keep it restricted to the intended test environment.
+
+## Reports
+
+Artifacts are written to `reports/<UTC timestamp>_<target>/`:
+
+- `report.json` — machine-readable metadata, module results, and status counts.
+- `report.html` — standalone human-readable report.
+- `<module>.stdout.txt` and `<module>.stderr.txt` — raw external command output.
+- `nmap.xml` plus parsed open-port/service data, and tool-specific JSON/JSONL files where supported.
+
+The process returns `0` when modules complete or are skipped, `1` when a module fails or times out, and `2` for configuration, scope, or cancellation errors.
+
+## Reproducible tool installation
+
+On a prepared Linux host with Python, Cargo, Go, Git, curl, and Perl:
+
+```bash
+cd /home/outspoken/scope-scan
+make install-tools
+```
+
+The installer is idempotent, uses `~/tools`, `~/.local/bin`, and `~/perl5`, and does not require system package installation. Ensure `~/.local/bin` is on `PATH`.
+
+## Verification
+
+```bash
+make test
+make check
+```
+
+The test suite covers target normalization, scope boundaries, command execution, timeout termination, module selection, missing tools, report generation, and HTML escaping.
