@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.0 — WAF normalization coverage
+
+- Added active WAF normalization variants for raw, mixed-case, URL/double encoding, whitespace, inline comments, parameter pollution, JSON, and form bodies.
+- Added deduplicated normalization-gap findings with evidence for Blue Team rule normalization and coverage validation.
+
 ## 2.1.0 — WAF exposure assessment
 
 - Added opt-in WAF payload assessments for SQL injection, XSS, traversal, and template expressions with evidence and Blue Team remediation.

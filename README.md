@@ -6,7 +6,7 @@ ScopeScan is a modular, scope-limited TCP/DNS/HTTP/TLS assessment runner for aut
 
 **Use ScopeScan only on systems you own or have explicit written authorization to assess.** The author and contributors are not responsible for misuse, damage, service disruption, data loss, legal consequences, or actions taken by operators. You are solely responsible for target selection, authorization, scope, request rate, active checks, and protection of resulting artifacts.
 
-The WAF assessment module exists for authorized purple-team validation: it documents detection gaps and remediation opportunities without stealth, masking, encoding evasion, or bypass automation. Active payload probes run only with `--active` and remain constrained by scope, timeouts, request budgets, and adaptive blocking.
+The WAF assessment module exists for authorized purple-team validation: it documents detection gaps and remediation opportunities through controlled payload-normalization variants. It does not hide the operator's identity, rotate proxies, or provide a stealth attack mode. Active payload probes run only with `--active` and remain constrained by scope, timeouts, request budgets, and adaptive blocking.
 
 ## Capabilities
 
@@ -113,7 +113,9 @@ External modules have exact process-group timeouts; built-in modules use bounded
 
 ## WAF exposure assessment
 
-With `--active`, `waf-assessment` runs four bounded payload probes for SQL injection, reflected XSS, path traversal, and template expressions. Each record contains HTTP status, WAF detection state, severity, evidence, and a Blue Team recommendation. A `200` response is labelled as a **potential detection gap requiring manual validation**, not as a confirmed bypass. No stealth, masking, encoding evasion, proxy rotation, or bypass techniques are used.
+With `--active`, `waf-assessment` runs four bounded payload probes for SQL injection, reflected XSS, path traversal, and template expressions. Each record contains HTTP status, WAF detection state, severity, evidence, and a Blue Team recommendation. A `200` response is labelled as a **potential detection gap requiring manual validation**, not as a confirmed bypass. No stealth, identity masking, proxy rotation, or bypass automation is used.
+
+`waf-variants` adds nine normalization variants per family: raw, mixed case, URL encoding, double URL encoding, tab whitespace, inline comments, parameter pollution, JSON body, and form body. These variants show whether WAF rules normalize input consistently before matching and give Blue Teams direct evidence for normalization fixes.
 
 ## Prioritized findings
 

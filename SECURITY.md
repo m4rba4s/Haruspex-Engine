@@ -6,7 +6,7 @@ Use ScopeScan only within the intended assessment scope. Keep `scope.txt` outsid
 
 ## Active checks
 
-Deep profile skips Nuclei and Nikto by default. `--active` enables their lab-oriented vulnerability checks. Nikto's full test database and Nuclei templates can generate state-changing requests, authentication attempts, and large request volumes. Use active mode only where that behavior is expected. Nuclei template redirects, Interactsh callbacks, and multi-step workflows are disabled. WAF payload assessments are restricted to the same active opt-in and use a small fixed probe set to document defensive gaps; stealth, masking, and bypass automation are not implemented.
+Deep profile skips Nuclei and Nikto by default. `--active` enables their lab-oriented vulnerability checks. Nikto's full test database and Nuclei templates can generate state-changing requests, authentication attempts, and large request volumes. Use active mode only where that behavior is expected. Nuclei template redirects, Interactsh callbacks, and multi-step workflows are disabled. WAF payload assessments are restricted to the same active opt-in and use a small fixed probe set to document defensive gaps; stealth identity masking, proxy rotation, and bypass automation are not implemented. Controlled encoding/case/whitespace/comment/HPP/JSON-form variants are supported strictly as WAF normalization coverage evidence.
 
 ## Secret handling
 

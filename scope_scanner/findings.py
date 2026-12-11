@@ -809,6 +809,15 @@ def _universal_findings(source: str, data: dict[str, Any], active: bool = False)
                     f"HTTP {text(item.get('status'), 'unknown')} — {text(item.get('assessment'))}",
                     "waf-detection-gap",
                 )
+    elif source == "waf-variants":
+        for item in records("assessments"):
+            if item.get("severity") == "high":
+                add(
+                    "high",
+                    f"WAF normalization gap: {text(item.get('technique'))}",
+                    f"{text(item.get('probe'))} returned HTTP {text(item.get('status'), 'unknown')}",
+                    "waf-normalization-gap",
+                )
     elif source == "fuzzing":
         for item in records("directories"):
             add(
@@ -919,7 +928,10 @@ def collect_findings(
             candidates.extend(_nmap_findings(data))
         elif name == "http":
             candidates.extend(_http_findings(data, active))
-        elif name in {"dns-audit", "tls-audit", "cloud-audit", "web-audit", "waf-assessment", "fuzzing"}:
+        elif name in {
+            "dns-audit", "tls-audit", "cloud-audit", "web-audit",
+            "waf-assessment", "waf-variants", "fuzzing",
+        }:
             candidates.extend(_universal_findings(name, data, active))
 
     grouped: dict[tuple[str, ...], _Candidate] = {}

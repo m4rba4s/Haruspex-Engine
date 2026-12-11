@@ -22,6 +22,7 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
     from .fuzzing import run_fuzzing
     from .tls_audit import run_tls_audit
     from .waf_assessment import run_waf_assessment
+    from .waf_variants import run_waf_variants
     from .web_audit import run_web_audit
 
     existing = {module.name: module for module in available_modules(context)}
@@ -57,7 +58,10 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
         ),
         ExecutionPhase(
             "waf-assessment",
-            (ScanModule("waf-assessment", "standard", None, False, run_waf_assessment),),
+            (
+                ScanModule("waf-assessment", "standard", None, False, run_waf_assessment),
+                ScanModule("waf-variants", "standard", None, False, run_waf_variants),
+            ),
         ),
         ExecutionPhase(
             "enrichment",

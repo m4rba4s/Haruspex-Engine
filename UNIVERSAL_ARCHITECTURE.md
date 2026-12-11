@@ -21,6 +21,7 @@ scope_scanner/
 ├── cloud_audit.py     # Non-destructive multi-cloud storage audit
 ├── web_audit.py       # WAF, adaptive transport, web posture, JS mining
 ├── waf_assessment.py  # Opt-in payload evidence and defensive gap analysis
+├── waf_variants.py    # Encoding, case, whitespace, comment, HPP, JSON/form normalization coverage
 ├── wordlists.py       # Pinned SecLists cache and integrity manifest
 ├── fuzzing.py         # Wildcard DNS, VHost, soft-404 calibrated content fuzz
 ├── findings.py        # Severity normalization, deduplication, prioritization
