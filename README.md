@@ -11,16 +11,19 @@ ScopeScan is a modular, scope-limited TCP/DNS/HTTP/TLS assessment runner for aut
 - Built-in DNS, HTTP(S), and TLS fingerprint modules.
 - Automatic detection of `nmap`, `httpx`, `subfinder`, `dnsx`, `testssl.sh`, `nuclei`, and `nikto`.
 - Missing optional tools are reported as `skipped`.
-- Raw stdout/stderr artifacts, JSON results, and escaped HTML reporting.
+- Raw stdout/stderr artifacts, bounded structured findings, redacted JSON, and escaped self-contained HTML reporting.
+- Absolute executable pinning with SHA-256 provenance, minimal subprocess environments, output quotas, and process-group cancellation.
+- Owner-only artifact permissions, atomic report writes, and unique collision-resistant run directories.
 - No shell interpolation or redirect following outside the declared target. Exploit- and credential-capable Nuclei/Nikto checks run only with explicit `--active`.
 
 ## Setup
 
-Python 3.11+ is required; the scanner itself uses only the standard library. `nmap` is the primary external scanner. Install other tools to enable their modules.
+Python 3.11+ is required. The runtime package uses `defusedxml` for hardened XML parsing; install it through the project metadata. `nmap` is the primary external scanner, and other engines are enabled automatically when present.
 
 ```bash
 cd /home/outspoken/scope-scan
-python3 scanner.py --check-tools
+make install-dev
+.venv/bin/scope-scan --check-tools
 cp scope.example.txt scope.txt
 ```
 
@@ -79,9 +82,9 @@ Put the built executable on `PATH` under the name `oniux`. The installer pins up
 | --- | --- |
 | `quick` | DNS, HTTP(S), TLS, nmap top 100 TCP ports |
 | `standard` | Quick modules, nmap top 1000 with default scripts, plus available `httpx`, `subfinder`, `dnsx`, and `testssl.sh` |
-| `deep` | Standard modules and nmap all TCP ports with `default,safe` scripts. Nuclei HTTP/HTTPS and Nikto are skipped unless `--active` is explicitly supplied |
+| `deep` | Standard modules and nmap all TCP ports with `default` scripts excluding `external` and `broadcast` categories. Nuclei HTTP/HTTPS and Nikto are skipped unless `--active` is explicitly supplied |
 
-External modules have exact process-group timeouts; built-in modules use bounded resolver subprocesses and monotonic socket budgets. `--workers` is limited to 1–4 and defaults to 2. The default module timeout is 600 seconds. Nuclei has a separate 1800-second budget because thousands of templates can legitimately require a long run; tune it with `--nuclei-timeout` and `--nuclei-rate` (default 25 requests/second). Active Nuclei runs low/medium/high/critical templates, excludes `dos`, `fuzz`, and `intrusive` tags, disables template redirects, and disables Interactsh callbacks. Active Nikto uses its full lab-oriented test database and can attempt state-changing or default-credential checks; keep it restricted to the intended test environment.
+External modules have exact process-group timeouts; built-in modules use bounded resolver subprocesses and monotonic socket budgets. `--workers` is limited to 1–4 and defaults to 2. The default module timeout is 600 seconds. Nuclei has a separate 1800-second budget because thousands of templates can legitimately require a long run; tune it with `--nuclei-timeout` and `--nuclei-rate` (default 25 requests/second). `--max-artifact-mb` limits each output file to 64 MiB by default. Active Nuclei runs low/medium/high/critical templates, excludes `dos`, `fuzz`, and `intrusive` tags plus multi-step workflows, disables template redirects, and disables Interactsh callbacks. Active Nikto uses its full lab-oriented test database and can attempt state-changing or default-credential checks; keep it restricted to the intended test environment.
 
 ## Reports
 
@@ -103,13 +106,17 @@ cd /home/outspoken/scope-scan
 make install-tools
 ```
 
-The installer is idempotent, uses `~/tools`, `~/.local/bin`, and `~/perl5`, and does not require system package installation. Ensure `~/.local/bin` is on `PATH`.
+The installer is idempotent, pins scanner releases and the Nuclei template corpus, uses `~/tools`, `~/.local/bin`, and `~/perl5`, and does not require system package installation. Ensure `~/.local/bin` is on `PATH`. Override the template location with `--nuclei-templates` when needed.
 
 ## Verification
 
 ```bash
-make test
-make check
+make install-dev
+make verify
 ```
 
-The test suite covers target normalization, scope boundaries, command execution, timeout termination, module selection, missing tools, report generation, and HTML escaping.
+The production gate runs compilation, Ruff, mypy, Bandit, Semgrep (Python/security/OWASP/CWE), pip-audit, unit/integration/stress tests, and branch coverage with an 85% minimum. CI repeats verification on Python 3.11, 3.12, and 3.13.
+
+Focused commands: `make test`, `make stress`, `make check`, and `make coverage`.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [TESTING.md](TESTING.md), [VALIDATION.md](VALIDATION.md), [PRESENTATION.md](PRESENTATION.md), [SUPPLY_CHAIN.md](SUPPLY_CHAIN.md), and [CHANGELOG.md](CHANGELOG.md) for trust boundaries, operating policy, the validation playbook, and a five-minute demo script.

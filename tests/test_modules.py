@@ -24,7 +24,9 @@ from scope_scanner.modules import (
 
 class ModuleTests(unittest.TestCase):
     def context(self, profile: str = "standard", kind: str = "domain") -> ScanContext:
-        return ScanContext("example.com" if kind == "domain" else "192.0.2.1", kind, profile, "direct", Path(tempfile.gettempdir()), 60)
+        return ScanContext(
+            "example.com" if kind == "domain" else "192.0.2.1", kind, profile, "direct", Path(tempfile.gettempdir()), 60
+        )
 
     def test_nmap_uses_unprivileged_tcp_and_no_udp(self) -> None:
         for profile in ("quick", "standard", "deep"):
@@ -33,6 +35,8 @@ class ModuleTests(unittest.TestCase):
             self.assertIn("-Pn", command)
             self.assertNotIn("-sS", command)
             self.assertNotIn("-sU", command)
+            if profile != "quick":
+                self.assertIn("default and not external and not broadcast", command)
 
     def test_active_modules_require_explicit_opt_in(self) -> None:
         module = next(module for module in available_modules(self.context("deep")) if module.name == "nikto")
@@ -88,9 +92,10 @@ class ModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "findings.jsonl"
             path.write_text('{"id":"one","severity":"high"}\ninvalid\n{"id":"two"}\n', encoding="utf-8")
-            findings, errors = parse_json_lines(path)
+            findings, errors, truncated = parse_json_lines(path)
         self.assertEqual([finding["id"] for finding in findings], ["one", "two"])
         self.assertEqual(errors, 1)
+        self.assertFalse(truncated)
 
     def test_nuclei_findings_are_embedded_in_result(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -107,7 +112,8 @@ class ModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             context = ScanContext("example.com", "domain", "deep", "direct", Path(directory), 60)
             (Path(directory) / "nikto.json").write_text(
-                '[{"vulnerabilities":[{"id":"one"},{"id":"two"}]}]', encoding="utf-8",
+                '[{"vulnerabilities":[{"id":"one"},{"id":"two"}]}]',
+                encoding="utf-8",
             )
             completed = ModuleResult(name="nikto")
             completed.finish("success")

@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scope-scan"
+version = "1.1.0"
+description = "Authorized scope-limited security assessment runner"
+requires-python = ">=3.11"
+dependencies = ["defusedxml==0.7.1"]
+
+[project.scripts]
+scope-scan = "scope_scanner.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["scope_scanner*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = [".venv", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"scope_scanner/modules.py" = ["B008"]
+
+[tool.mypy]
+python_version = "3.11"
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_return_any = true
+exclude = ["tests", ".venv"]
+
+[tool.coverage.run]
+branch = true
+source = ["scope_scanner"]
+omit = ["scope_scanner/__init__.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 85
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+]

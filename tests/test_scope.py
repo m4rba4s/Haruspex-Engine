@@ -26,6 +26,7 @@ class ScopeTests(unittest.TestCase):
             networks=[],
         )
         import ipaddress
+
         self.scope.networks = [ipaddress.ip_network("192.0.2.0/24"), ipaddress.ip_network("2001:db8::/32")]
 
     def test_exact_domain(self) -> None:

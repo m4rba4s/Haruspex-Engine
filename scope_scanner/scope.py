@@ -5,7 +5,6 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-
 _LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 
@@ -24,7 +23,11 @@ class Scope:
         if not path.is_file():
             raise ScopeError(f"Scope file not found: {path}")
         scope = cls()
-        for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError) as exc:
+            raise ScopeError(f"Cannot read scope file {path}: {exc}") from exc
+        for line_number, raw_line in enumerate(lines, 1):
             line = raw_line.split("#", 1)[0].strip()
             if not line:
                 continue
@@ -60,10 +63,7 @@ class Scope:
             return any(address.version == network.version and address in network for network in self.networks)
         if normalized in self.domains:
             return True
-        return any(
-            normalized != suffix and normalized.endswith(f".{suffix}")
-            for suffix in self.suffixes
-        )
+        return any(normalized != suffix and normalized.endswith(f".{suffix}") for suffix in self.suffixes)
 
     def require(self, target: str) -> tuple[str, str]:
         normalized_target = normalize_target(target)

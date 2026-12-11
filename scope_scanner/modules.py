@@ -9,15 +9,16 @@ import shutil
 import socket
 import ssl
 import time
-import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+
+import defusedxml.ElementTree as ET
 
 from .endpoint import _resolve_direct
 from .models import ModuleResult
 from .runner import run_command
-
+from .scope import Scope, ScopeError
 
 _PROFILE_RANK = {"quick": 0, "standard": 1, "deep": 2}
 
@@ -28,6 +29,15 @@ def format_url_host(target: str) -> str:
     except ValueError:
         return target
     return f"[{address.compressed}]" if address.version == 6 else address.compressed
+
+
+def _validated_peer(connected_socket: socket.socket, context: ScanContext) -> str | None:
+    if context.transport == "oniux":
+        return None
+    peer_address = str(connected_socket.getpeername()[0])
+    if context.approved_addresses and peer_address not in context.approved_addresses:
+        raise OSError(f"Connected peer {peer_address} is outside the preflight-approved address set")
+    return peer_address
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +51,11 @@ class ScanContext:
     nuclei_timeout: int = 1800
     nuclei_rate: int = 25
     active: bool = False
+    max_artifact_bytes: int = 64 * 1024 * 1024
+    binary_paths: dict[str, str] = field(default_factory=dict)
+    approved_addresses: list[str] = field(default_factory=list)
+    scope: Scope | None = None
+    nuclei_templates: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,15 +91,22 @@ def available_modules(context: ScanContext) -> list[ScanModule]:
     return selected
 
 
+def _binary(context: ScanContext, name: str) -> str:
+    return context.binary_paths.get(name, name)
+
+
 def execute_module(module: ScanModule, context: ScanContext) -> ModuleResult:
     if module.name in {"nuclei-http", "nuclei-https", "nikto"} and not context.active:
         result = ModuleResult(name=module.name)
         result.finish("skipped", error="Active vulnerability and credential-capable checks require explicit --active")
         return result
-    if module.binary and shutil.which(module.binary) is None:
-        result = ModuleResult(name=module.name)
-        result.finish("skipped", error=f"Required executable not found in PATH: {module.binary}")
-        return result
+    if module.binary:
+        binary_path = context.binary_paths.get(module.binary) or shutil.which(module.binary)
+        if binary_path is None:
+            result = ModuleResult(name=module.name)
+            result.finish("skipped", error=f"Required executable not found in PATH: {module.binary}")
+            return result
+        context.binary_paths[module.binary] = binary_path
     try:
         return module.execute(context)
     except Exception as exc:
@@ -106,7 +128,9 @@ def run_dns(context: ScanContext) -> ModuleResult:
     result.data = {
         "addresses": addresses,
         "synthetic_oniux_addresses": synthetic,
-        "note": "Onionmasq returns synthetic A/AAAA addresses; the requested hostname is authoritative" if synthetic else None,
+        "note": "Onionmasq returns synthetic A/AAAA addresses; the requested hostname is authoritative"
+        if synthetic
+        else None,
     }
     result.duration_seconds = round(time.monotonic() - started, 3)
     suffix = " (synthetic onionmasq addresses)" if synthetic else ""
@@ -116,6 +140,8 @@ def run_dns(context: ScanContext) -> ModuleResult:
 
 def _http_probe(context: ScanContext, scheme: str, port: int, deadline: float) -> dict[str, object]:
     probe: dict[str, object] = {"scheme": scheme, "port": port}
+    if scheme == "https":
+        probe["tls_verification"] = "not performed; diagnostic probe only"
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         probe["error"] = "HTTP module deadline exceeded"
@@ -126,7 +152,13 @@ def _http_probe(context: ScanContext, scheme: str, port: int, deadline: float) -
         tls_context = ssl.create_default_context()
         tls_context.check_hostname = False
         tls_context.verify_mode = ssl.CERT_NONE
-        connection = http.client.HTTPSConnection(context.target, port, timeout=timeout, context=tls_context)
+        # Diagnostic TLS probing is explicitly marked as unverified in the result.
+        connection = http.client.HTTPSConnection(  # nosemgrep
+            context.target,
+            port,
+            timeout=timeout,
+            context=tls_context,
+        )
     else:
         connection = http.client.HTTPConnection(context.target, port, timeout=timeout)
     try:
@@ -140,6 +172,10 @@ def _http_probe(context: ScanContext, scheme: str, port: int, deadline: float) -
                 "Connection": "close",
             },
         )
+        if connection.sock is None:
+            raise OSError("HTTP connection has no connected socket for peer validation")
+        probe["peer_address"] = _validated_peer(connection.sock, context)
+        probe["peer_validated"] = context.transport == "direct"
         response = connection.getresponse()
         body = response.read(65536)
         probe.update(
@@ -187,10 +223,13 @@ def run_tls(context: ScanContext) -> ModuleResult:
     tls_context.verify_mode = ssl.CERT_NONE
     try:
         with socket.create_connection((context.target, 443), timeout=timeout) as raw_socket:
+            peer_address = _validated_peer(raw_socket, context)
             raw_socket.settimeout(max(0.001, deadline - time.monotonic()))
             with tls_context.wrap_socket(raw_socket, server_hostname=context.target) as tls_socket:
                 der_certificate = tls_socket.getpeercert(binary_form=True)
                 result.data = {
+                    "peer_address": peer_address,
+                    "peer_validated": context.transport == "direct",
                     "protocol": tls_socket.version(),
                     "cipher": tls_socket.cipher(),
                     "certificate_sha256": hashlib.sha256(der_certificate).hexdigest() if der_certificate else None,
@@ -206,7 +245,11 @@ def run_tls(context: ScanContext) -> ModuleResult:
 
 
 def nmap_command(context: ScanContext) -> list[str]:
-    command = ["nmap", "-sT", "-Pn", "-T3", "--max-retries", "3"]
+    command = [_binary(context, "nmap"), "-sT", "-Pn", "-T3", "--max-retries", "3"]
+    targets = [context.target]
+    if context.transport == "direct" and context.target_kind == "domain" and context.approved_addresses:
+        targets = context.approved_addresses
+        command.append("-n")
     if context.transport == "oniux":
         command.append("-n")
     if context.target_kind == "ip" and ipaddress.ip_address(context.target).version == 6:
@@ -214,18 +257,54 @@ def nmap_command(context: ScanContext) -> list[str]:
     if context.profile == "quick":
         command.extend(["--top-ports", "100", "-sV", "--version-light"])
     elif context.profile == "standard":
-        command.extend(["--top-ports", "1000", "-sV", "--version-light", "-sC"])
+        command.extend(
+            [
+                "--top-ports",
+                "1000",
+                "-sV",
+                "--version-light",
+                "--script",
+                "default and not external and not broadcast",
+            ]
+        )
     else:
-        command.extend(["-p-", "-sV", "--version-light", "--script", "default,safe"])
-    command.extend([
-        "-oX", str(context.output_dir / "nmap.xml"),
-        "--host-timeout", f"{max(1, context.timeout - 10)}s", "--script-timeout", "45s", context.target,
-    ])
+        command.extend(
+            [
+                "-p-",
+                "-sV",
+                "--version-light",
+                "--script",
+                "default and not external and not broadcast",
+            ]
+        )
+    command.extend(
+        [
+            "-oX",
+            str(context.output_dir / "nmap.xml"),
+            "--host-timeout",
+            f"{max(1, context.timeout - 10)}s",
+            "--script-timeout",
+            "45s",
+            *targets,
+        ]
+    )
     return command
 
 
 def parse_nmap_xml(path: Path) -> dict[str, object]:
-    root = ET.parse(path).getroot()
+    maximum_bytes = 64 * 1024 * 1024
+    if path.stat().st_size > maximum_bytes:
+        raise ValueError("Nmap XML exceeds the 64 MiB parser limit")
+    document = path.read_bytes()
+    safe_doctype = re.compile(
+        rb"<!DOCTYPE\s+nmaprun(?:\s+SYSTEM\s+[\"']https://nmap\.org/dtd/nmaprun\.dtd[\"'])?\s*>",
+        re.IGNORECASE,
+    )
+    without_safe_doctype = safe_doctype.sub(b"", document)
+    upper_document = without_safe_doctype.upper()
+    if b"<!DOCTYPE" in upper_document or b"<!ENTITY" in upper_document:
+        raise ET.ParseError("Only the standard Nmap doctype is accepted; custom DTD/entity declarations are rejected")
+    root = ET.fromstring(document)
     hosts: list[dict[str, object]] = []
     for host in root.findall("host"):
         ports: list[dict[str, object]] = []
@@ -239,22 +318,30 @@ def parse_nmap_xml(path: Path) -> dict[str, object]:
                 {"id": script.get("id"), "output": (script.get("output") or "")[:4000]}
                 for script in port.findall("script")
             ]
-            ports.append({
-                "port": int(port.get("portid", "0")),
-                "protocol": port.get("protocol"),
-                "service": service,
-                "scripts": scripts,
-            })
-        hosts.append({
-            "addresses": [dict(address.attrib) for address in host.findall("address")],
-            "hostnames": [dict(hostname.attrib) for hostname in host.findall("./hostnames/hostname")],
-            "open_ports": ports,
-        })
+            ports.append(
+                {
+                    "port": int(port.get("portid", "0")),
+                    "protocol": port.get("protocol"),
+                    "service": service,
+                    "scripts": scripts,
+                }
+            )
+        hosts.append(
+            {
+                "addresses": [dict(address.attrib) for address in host.findall("address")],
+                "hostnames": [dict(hostname.attrib) for hostname in host.findall("./hostnames/hostname")],
+                "open_ports": ports,
+            }
+        )
     return {"hosts": hosts}
 
 
+def _run_tool(context: ScanContext, name: str, command: list[str], timeout: int) -> ModuleResult:
+    return run_command(name, command, context.output_dir, timeout, context.max_artifact_bytes)
+
+
 def run_nmap(context: ScanContext) -> ModuleResult:
-    result = run_command("nmap", nmap_command(context), context.output_dir, context.timeout)
+    result = _run_tool(context, "nmap", nmap_command(context), context.timeout)
     xml_path = context.output_dir / "nmap.xml"
     if result.status == "success" and not xml_path.is_file():
         result.finish("error", error="Nmap exited successfully but did not produce the required nmap.xml artifact")
@@ -262,11 +349,14 @@ def run_nmap(context: ScanContext) -> ModuleResult:
         try:
             result.data = parse_nmap_xml(xml_path)
             if context.transport == "oniux":
-                result.data["address_note"] = "Nmap addresses may be synthetic onionmasq mappings; use the requested hostname as the authoritative target"
+                result.data["address_note"] = (
+                    "Nmap addresses may be synthetic onionmasq mappings; "
+                    "use the requested hostname as the authoritative target"
+                )
             open_ports = sum(len(host["open_ports"]) for host in result.data["hosts"])
             if result.status == "success":
                 result.summary = f"Nmap completed; {open_ports} open TCP port(s) parsed"
-        except (ET.ParseError, ValueError, TypeError) as exc:
+        except (ET.ParseError, ValueError, TypeError, OSError) as exc:
             result.data = {"xml_parse_error": str(exc)}
             if result.status == "success":
                 result.finish("error", error=f"Nmap XML parsing failed: {exc}")
@@ -275,31 +365,91 @@ def run_nmap(context: ScanContext) -> ModuleResult:
 
 def run_httpx(context: ScanContext) -> ModuleResult:
     command = [
-        "httpx", "-u", context.target, "-tech-detect", "-status-code", "-title",
-        "-json", "-silent", "-no-color", "-timeout", str(min(context.timeout, 20)),
+        _binary(context, "httpx"),
+        "-u",
+        context.target,
+        "-tech-detect",
+        "-status-code",
+        "-title",
+        "-json",
+        "-silent",
+        "-no-color",
+        "-timeout",
+        str(min(context.timeout, 20)),
     ]
-    return run_command("httpx", command, context.output_dir, context.timeout)
+    return _run_tool(context, "httpx", command, context.timeout)
+
+
+def _attach_discovery_data(result: ModuleResult, output: Path, context: ScanContext) -> None:
+    records, parse_errors, truncated = parse_json_lines(output)
+    allowed_records = []
+    dropped = 0
+    for record in records:
+        host = record.get("host") or record.get("domain") or record.get("name")
+        if context.scope is not None and isinstance(host, str):
+            try:
+                allowed = context.scope.allows(host)
+            except ScopeError:
+                allowed = False
+            if not allowed:
+                dropped += 1
+                continue
+        allowed_records.append(record)
+    result.data = {
+        "records": allowed_records,
+        "out_of_scope_dropped": dropped,
+        "parse_errors": parse_errors,
+        "truncated": truncated,
+    }
+    if result.status == "success":
+        result.summary = f"Discovery completed; {len(allowed_records)} in-scope record(s), {dropped} dropped"
 
 
 def run_subfinder(context: ScanContext) -> ModuleResult:
     output = context.output_dir / "subfinder.json"
-    command = ["subfinder", "-d", context.target, "-silent", "-json", "-o", str(output), "-timeout", "20"]
-    return run_command("subfinder", command, context.output_dir, context.timeout)
+    command = [
+        _binary(context, "subfinder"),
+        "-d",
+        context.target,
+        "-silent",
+        "-json",
+        "-o",
+        str(output),
+        "-timeout",
+        "20",
+    ]
+    result = _run_tool(context, "subfinder", command, context.timeout)
+    _attach_discovery_data(result, output, context)
+    return result
 
 
 def run_dnsx(context: ScanContext) -> ModuleResult:
     output = context.output_dir / "dnsx.json"
     command = [
-        "dnsx", "-d", context.target, "-a", "-aaaa", "-cname", "-mx", "-txt",
-        "-json", "-o", str(output), "-silent", "-retry", "1",
+        _binary(context, "dnsx"),
+        "-d",
+        context.target,
+        "-a",
+        "-aaaa",
+        "-cname",
+        "-mx",
+        "-txt",
+        "-json",
+        "-o",
+        str(output),
+        "-silent",
+        "-retry",
+        "1",
     ]
-    return run_command("dnsx", command, context.output_dir, context.timeout)
+    result = _run_tool(context, "dnsx", command, context.timeout)
+    _attach_discovery_data(result, output, context)
+    return result
 
 
 def run_testssl(context: ScanContext) -> ModuleResult:
     output = context.output_dir / "testssl.json"
-    command = ["testssl.sh", "--jsonfile", str(output), context.target]
-    result = run_command("testssl", command, context.output_dir, context.timeout)
+    command = [_binary(context, "testssl.sh"), "--jsonfile", str(output), context.target]
+    result = _run_tool(context, "testssl", command, context.timeout)
     if result.status == "error":
         stderr_path = context.output_dir / "testssl.stderr.txt"
         stderr = stderr_path.read_text(encoding="utf-8", errors="replace") if stderr_path.is_file() else ""
@@ -308,12 +458,20 @@ def run_testssl(context: ScanContext) -> ModuleResult:
     return result
 
 
-def parse_json_lines(path: Path) -> tuple[list[dict[str, object]], int]:
+def parse_json_lines(
+    path: Path,
+    max_findings: int = 1000,
+    max_bytes: int = 32 * 1024 * 1024,
+) -> tuple[list[dict[str, object]], int, bool]:
     findings: list[dict[str, object]] = []
     parse_errors = 0
     if not path.is_file():
-        return findings, parse_errors
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        return findings, parse_errors, False
+    with path.open("rb") as handle:
+        payload = handle.read(max_bytes + 1)
+    truncated = len(payload) > max_bytes
+    payload = payload[:max_bytes]
+    for line in payload.splitlines():
         if not line.strip():
             continue
         try:
@@ -323,23 +481,59 @@ def parse_json_lines(path: Path) -> tuple[list[dict[str, object]], int]:
             continue
         if isinstance(value, dict):
             findings.append(value)
+            if len(findings) >= max_findings:
+                truncated = True
+                break
         else:
             parse_errors += 1
-    return findings, parse_errors
+    return findings, parse_errors, truncated
 
 
 def _run_nuclei(context: ScanContext, scheme: str) -> ModuleResult:
     name = f"nuclei-{scheme}"
     output = context.output_dir / f"{name}.jsonl"
     command = [
-        "nuclei", "-u", f"{scheme}://{format_url_host(context.target)}", "-jsonl", "-o", str(output),
-        "-severity", "low,medium,high,critical", "-exclude-tags", "dos,fuzz,intrusive",
-        "-disable-redirects", "-no-interactsh", "-rate-limit", str(context.nuclei_rate), "-bulk-size", "5", "-concurrency", "5",
-        "-timeout", "10", "-retries", "1", "-disable-update-check", "-no-color", "-stats",
+        _binary(context, "nuclei"),
+        "-u",
+        f"{scheme}://{format_url_host(context.target)}",
+        "-jsonl",
+        "-o",
+        str(output),
+        "-severity",
+        "low,medium,high,critical",
+        "-exclude-tags",
+        "dos,fuzz,intrusive",
+        "-exclude-type",
+        "workflow",
+        "-disable-redirects",
+        "-no-interactsh",
+        "-rate-limit",
+        str(context.nuclei_rate),
+        "-bulk-size",
+        "5",
+        "-concurrency",
+        "5",
+        "-timeout",
+        "10",
+        "-retries",
+        "1",
+        "-disable-update-check",
+        "-no-color",
+        "-stats",
     ]
-    result = run_command(name, command, context.output_dir, context.nuclei_timeout)
-    findings, parse_errors = parse_json_lines(output)
-    result.data = {"findings": findings, "finding_count": len(findings), "parse_errors": parse_errors}
+    if context.nuclei_templates is not None:
+        if not context.nuclei_templates.is_dir():
+            raise ScopeError(f"Nuclei template directory not found: {context.nuclei_templates}")
+        command.extend(["-templates", str(context.nuclei_templates)])
+    result = _run_tool(context, name, command, context.nuclei_timeout)
+    findings, parse_errors, truncated = parse_json_lines(output)
+    result.data = {
+        "findings": findings,
+        "finding_count": len(findings),
+        "parse_errors": parse_errors,
+        "truncated": truncated,
+        "note": "Full findings remain in the private JSONL artifact when truncated" if truncated else None,
+    }
     if result.status == "success":
         result.summary = f"Nuclei completed; {len(findings)} finding(s)"
     elif findings:
@@ -357,25 +551,37 @@ def run_nuclei_https(context: ScanContext) -> ModuleResult:
 
 def nikto_command(context: ScanContext) -> list[str]:
     return [
-        "nikto", "-h", context.target, "-maxtime", f"{max(1, context.timeout - 10)}s",
-        "-nointeractive", "-nocheck", "-timeout", "10",
-        "-output", str(context.output_dir / "nikto.json"), "-Format", "json",
+        _binary(context, "nikto"),
+        "-h",
+        context.target,
+        "-maxtime",
+        f"{max(1, context.timeout - 10)}s",
+        "-nointeractive",
+        "-nocheck",
+        "-timeout",
+        "10",
+        "-output",
+        str(context.output_dir / "nikto.json"),
+        "-Format",
+        "json",
     ]
 
 
 def run_nikto(context: ScanContext) -> ModuleResult:
     output = context.output_dir / "nikto.json"
-    result = run_command("nikto", nikto_command(context), context.output_dir, context.timeout)
+    result = _run_tool(context, "nikto", nikto_command(context), context.timeout)
     if result.status == "success" and not output.is_file():
         result.finish("error", error="Nikto exited successfully but did not produce the required nikto.json artifact")
     elif output.is_file():
         try:
+            if output.stat().st_size > 32 * 1024 * 1024:
+                raise ValueError("Nikto JSON exceeds the 32 MiB parser limit")
             scans = json.loads(output.read_text(encoding="utf-8", errors="replace"))
             finding_count = sum(len(scan.get("vulnerabilities", [])) for scan in scans)
             result.data = {"scans": scans, "finding_count": finding_count}
             if result.status == "success":
                 result.summary = f"Nikto completed; {finding_count} finding(s)"
-        except (json.JSONDecodeError, AttributeError, TypeError) as exc:
+        except (json.JSONDecodeError, AttributeError, TypeError, ValueError, OSError) as exc:
             result.data = {"json_parse_error": str(exc)}
             if result.status == "success":
                 result.finish("error", error=f"Nikto JSON parsing failed: {exc}")

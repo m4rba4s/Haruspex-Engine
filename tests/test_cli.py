@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,10 +47,18 @@ class CliTests(unittest.TestCase):
             output = Path(directory) / "reports"
             scope.write_text("example.com\n", encoding="utf-8")
             with self.assertRaises(SystemExit) as raised:
-                cli.main([
-                    "outside.test", "--scope", str(scope), "--transport", "direct",
-                    "--output", str(output), "--yes",
-                ])
+                cli.main(
+                    [
+                        "outside.test",
+                        "--scope",
+                        str(scope),
+                        "--transport",
+                        "direct",
+                        "--output",
+                        str(output),
+                        "--yes",
+                    ]
+                )
             self.assertEqual(raised.exception.code, 2)
             self.assertFalse(output.exists())
 

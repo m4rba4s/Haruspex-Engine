@@ -17,6 +17,9 @@ from __future__ import annotations
 
 import html
 import json
+import os
+import re
+import secrets
 import shlex
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time
@@ -44,6 +47,52 @@ _METADATA_ORDER: tuple[str, ...] = (
 
 #: Placeholder used whenever a value is not available.
 _EMPTY = "—"
+_REDACTED = "[REDACTED]"
+_SENSITIVE_KEYS = {
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "cookie",
+    "set-cookie",
+    "api_key",
+    "apikey",
+    "api-key",
+    "password",
+    "passwd",
+    "secret",
+    "client_secret",
+    "client-secret",
+    "token",
+    "access_token",
+    "refresh_token",
+}
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}"),
+    re.compile(r"\bnvapi-[A-Za-z0-9_-]{16,}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+)
+
+
+def _redact(value: Any, key: str | None = None) -> Any:
+    if key and key.lower() in _SENSITIVE_KEYS:
+        return _REDACTED
+    if isinstance(value, Mapping):
+        return {item_key: _redact(item_value, _text(item_key)) for item_key, item_value in value.items()}
+    if isinstance(value, list):
+        return [_redact(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redact(item) for item in value)
+    if isinstance(value, set):
+        return {_redact(item) for item in value}
+    if isinstance(value, str):
+        redacted = value
+        for pattern in _SECRET_PATTERNS:
+            redacted = pattern.sub(lambda match: (match.group(1) if match.lastindex else "") + _REDACTED, redacted)
+        return redacted
+    return value
+
 
 _CSS = """
 :root {
@@ -454,10 +503,7 @@ def _file_link(label: str, value: Any) -> str:
     if target is None:
         return f'<span class="file-link file-link-disabled">{_escape(label)} ({_escape(name)})</span>'
     title = f' title="{_escape(name)}"' if name else ""
-    return (
-        f'<a class="file-link" href="{_escape(target)}"{title} download>'
-        f"{_escape(label)}</a>"
-    )
+    return f'<a class="file-link" href="{_escape(target)}"{title} download>{_escape(label)}</a>'
 
 
 def _render_json_value(value: Any) -> str:
@@ -499,23 +545,17 @@ def _render_metadata(metadata: Mapping[str, Any]) -> str:
             rendered = _escape(_duration(metadata[key]))
         else:
             rendered = _render_metadata_value(metadata[key])
-        items.append(
-            f'<div class="kv-item"><dt>{_escape(label)}</dt>'
-            f"<dd>{rendered}</dd></div>"
-        )
+        items.append(f'<div class="kv-item"><dt>{_escape(label)}</dt><dd>{rendered}</dd></div>')
     for key in extras:
         label = _text(key).replace("_", " ").strip().capitalize() or "Value"
         items.append(
-            f'<div class="kv-item"><dt>{_escape(label)}</dt>'
-            f"<dd>{_render_metadata_value(metadata[key])}</dd></div>"
+            f'<div class="kv-item"><dt>{_escape(label)}</dt><dd>{_render_metadata_value(metadata[key])}</dd></div>'
         )
 
     return '<dl class="kv">' + "".join(items) + "</dl>"
 
 
-def _summary_counts(
-    summary: Mapping[str, Any], results: Sequence[Any]
-) -> dict[str, int]:
+def _summary_counts(summary: Mapping[str, Any], results: Sequence[Any]) -> dict[str, int]:
     """Return status counts, preferring the supplied summary over derived data."""
 
     counts: dict[str, int] = {}
@@ -547,9 +587,7 @@ def _overall_status(counts: Mapping[str, int]) -> str:
     return "unknown"
 
 
-def _render_summary(
-    summary: Mapping[str, Any], counts: Mapping[str, int], total_modules: int
-) -> str:
+def _render_summary(summary: Mapping[str, Any], counts: Mapping[str, int], total_modules: int) -> str:
     """Render the summary block as status metric tiles."""
 
     tiles: list[str] = []
@@ -626,34 +664,24 @@ def _render_module(module: Any, index: int) -> str:
 
     meta_parts = []
     if started_at not in (None, ""):
-        meta_parts.append(f'<span>Started {_escape(started_at)}</span>')
+        meta_parts.append(f"<span>Started {_escape(started_at)}</span>")
     if duration not in (None, ""):
-        meta_parts.append(f'<span>Duration {_escape(_duration(duration))}</span>')
-    meta_parts.append(
-        f"<span>Exit code {_escape(return_code if return_code is not None else _EMPTY)}</span>"
-    )
+        meta_parts.append(f"<span>Duration {_escape(_duration(duration))}</span>")
+    meta_parts.append(f"<span>Exit code {_escape(return_code if return_code is not None else _EMPTY)}</span>")
 
     blocks: list[str] = []
 
     command = _render_command(module.get("command"))
     if command:
-        blocks.append(
-            '<div class="block"><h4>Command</h4>' + command + "</div>"
-        )
+        blocks.append('<div class="block"><h4>Command</h4>' + command + "</div>")
 
     summary = module.get("summary")
     if summary not in (None, ""):
-        blocks.append(
-            '<div class="block"><h4>Summary</h4>'
-            f'<p class="summary-text">{_escape(summary)}</p></div>'
-        )
+        blocks.append(f'<div class="block"><h4>Summary</h4><p class="summary-text">{_escape(summary)}</p></div>')
 
     error = module.get("error")
     if error not in (None, ""):
-        blocks.append(
-            '<div class="block"><h4>Error</h4>'
-            f'<p class="error-text">{_escape(error)}</p></div>'
-        )
+        blocks.append(f'<div class="block"><h4>Error</h4><p class="error-text">{_escape(error)}</p></div>')
 
     links: list[str] = []
     stdout_file = module.get("stdout_file")
@@ -663,17 +691,12 @@ def _render_module(module: Any, index: int) -> str:
     if stderr_file not in (None, ""):
         links.append(_file_link("stderr", stderr_file))
     if links:
-        blocks.append(
-            '<div class="block"><h4>Raw output</h4>'
-            '<p class="file-links">' + "".join(links) + "</p></div>"
-        )
+        blocks.append('<div class="block"><h4>Raw output</h4><p class="file-links">' + "".join(links) + "</p></div>")
 
     data = module.get("data")
     if data is not None:
         blocks.append(
-            '<details class="block data-block"><summary>Data</summary>'
-            + _render_json_value(data)
-            + "</details>"
+            '<details class="block data-block"><summary>Data</summary>' + _render_json_value(data) + "</details>"
         )
 
     return (
@@ -681,7 +704,7 @@ def _render_module(module: Any, index: int) -> str:
         '<header class="module-head">'
         f'<div><h3 class="module-name">{_escape(name)}</h3>'
         f'<p class="module-meta">{"".join(meta_parts)}</p></div>'
-        f'<div>{_badge(status)}</div>'
+        f"<div>{_badge(status)}</div>"
         "</header>" + "".join(blocks) + "</article>"
     )
 
@@ -691,9 +714,11 @@ def _render_modules(results: Sequence[Any]) -> str:
 
     if not results:
         return '<p class="empty">No modules were executed.</p>'
-    return '<div class="modules">' + "".join(
-        _render_module(module, index) for index, module in enumerate(results, start=1)
-    ) + "</div>"
+    return (
+        '<div class="modules">'
+        + "".join(_render_module(module, index) for index, module in enumerate(results, start=1))
+        + "</div>"
+    )
 
 
 def _render_generated_files(value: Any) -> str:
@@ -719,9 +744,7 @@ def _render_generated_files(value: Any) -> str:
         if link is None:
             items.append(f'<li><span class="muted">{_escape(label)}</span></li>')
         else:
-            items.append(
-                f'<li><a href="{_escape(link)}" download>{_escape(label)}</a></li>'
-            )
+            items.append(f'<li><a href="{_escape(link)}" download>{_escape(label)}</a></li>')
 
     return (
         '<section class="card" id="generated-files"><h2>Generated files</h2>'
@@ -740,22 +763,16 @@ def render_html(report: Mapping[str, Any]) -> str:
         report = {}
 
     metadata_raw = report.get("metadata")
-    metadata: Mapping[str, Any] = (
-        metadata_raw if isinstance(metadata_raw, Mapping) else {}
-    )
+    metadata: Mapping[str, Any] = metadata_raw if isinstance(metadata_raw, Mapping) else {}
 
     results_raw = report.get("results")
-    if isinstance(results_raw, Sequence) and not isinstance(
-        results_raw, (str, bytes, bytearray)
-    ):
+    if isinstance(results_raw, Sequence) and not isinstance(results_raw, (str, bytes, bytearray)):
         results = list(results_raw)
     else:
         results = []
 
     summary_raw = report.get("summary")
-    summary: Mapping[str, Any] = (
-        summary_raw if isinstance(summary_raw, Mapping) else {}
-    )
+    summary: Mapping[str, Any] = summary_raw if isinstance(summary_raw, Mapping) else {}
 
     counts = _summary_counts(summary, results)
     overall = _overall_status(counts)
@@ -773,23 +790,15 @@ def render_html(report: Mapping[str, Any]) -> str:
 
     masthead_meta: list[str] = []
     if version:
-        masthead_meta.append(
-            f'<span class="meta-item">Version <strong>{_escape(version)}</strong></span>'
-        )
+        masthead_meta.append(f'<span class="meta-item">Version <strong>{_escape(version)}</strong></span>')
     if finished_at:
-        masthead_meta.append(
-            f'<span class="meta-item">Finished <strong>{_escape(finished_at)}</strong></span>'
-        )
+        masthead_meta.append(f'<span class="meta-item">Finished <strong>{_escape(finished_at)}</strong></span>')
     profile = metadata.get("profile")
     if profile not in (None, ""):
-        masthead_meta.append(
-            f'<span class="meta-item">Profile <strong>{_escape(profile)}</strong></span>'
-        )
+        masthead_meta.append(f'<span class="meta-item">Profile <strong>{_escape(profile)}</strong></span>')
     transport = metadata.get("transport")
     if transport not in (None, ""):
-        masthead_meta.append(
-            f'<span class="meta-item">Transport <strong>{_escape(transport)}</strong></span>'
-        )
+        masthead_meta.append(f'<span class="meta-item">Transport <strong>{_escape(transport)}</strong></span>')
 
     masthead_meta_html = "".join(masthead_meta)
     metadata_html = _render_metadata(metadata)
@@ -798,9 +807,7 @@ def render_html(report: Mapping[str, Any]) -> str:
     generated_files_html = _render_generated_files(report.get("generated_files"))
     module_count_html = _escape(len(results))
     version_html = (" " + _escape(version)) if version else ""
-    generated_at_html = (
-        _escape(finished_at) if finished_at else "at an unspecified time"
-    )
+    generated_at_html = _escape(finished_at) if finished_at else "at an unspecified time"
 
     document = f"""<!DOCTYPE html>
 <html lang="en">
@@ -847,6 +854,23 @@ def render_html(report: Mapping[str, Any]) -> str:
     return document
 
 
+def _write_private_atomic(path: Path, content: str) -> None:
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(temporary, flags, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
 def write_reports(report: dict[str, Any], output_dir: Path) -> dict[str, Path]:
     """Write ``report.json`` and ``report.html`` into ``output_dir``.
 
@@ -860,23 +884,19 @@ def write_reports(report: dict[str, Any], output_dir: Path) -> dict[str, Path]:
     """
 
     directory = Path(output_dir)
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
 
     json_path = directory / "report.json"
     html_path = directory / "report.html"
+    redacted_report = _redact(report)
 
     payload = json.dumps(
-        report,
+        redacted_report,
         indent=2,
         ensure_ascii=False,
         default=_json_default,
     )
-    with json_path.open("w", encoding="utf-8", newline="\n") as handle:
-        handle.write(payload)
-        handle.write("\n")
-
-    document = render_html(report)
-    with html_path.open("w", encoding="utf-8", newline="\n") as handle:
-        handle.write(document)
+    _write_private_atomic(json_path, payload + "\n")
+    _write_private_atomic(html_path, render_html(redacted_report))
 
     return {"json": json_path, "html": html_path}

@@ -18,14 +18,17 @@ mkdir -p "$TOOLS_DIR" "$BIN_DIR"
 clone_or_update() {
     local repository="$1"
     local destination="$2"
+    local revision="$3"
     if [[ -d "$destination/.git" ]]; then
-        git -C "$destination" pull --ff-only
+        git -C "$destination" fetch --depth 1 origin "$revision"
     elif [[ -e "$destination" ]]; then
         printf 'Destination exists but is not a Git repository: %s\n' "$destination" >&2
         exit 1
     else
         git clone --depth 1 "$repository" "$destination"
+        git -C "$destination" fetch --depth 1 origin "$revision"
     fi
+    git -C "$destination" checkout "$revision"
 }
 
 ONIUX_VERSION="${ONIUX_VERSION:-v0.15.0}"
@@ -42,13 +45,14 @@ git -C "$TOOLS_DIR/oniux" checkout "$ONIUX_VERSION"
 cargo build --release --manifest-path "$TOOLS_DIR/oniux/Cargo.toml"
 install -m 755 "$TOOLS_DIR/oniux/target/release/oniux" "$BIN_DIR/oniux"
 
-go install github.com/projectdiscovery/httpx/cmd/httpx@latest
-go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
-go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest
-go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
+go install github.com/projectdiscovery/httpx/cmd/httpx@v1.13.1
+go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@v2.17.0
+go install github.com/projectdiscovery/dnsx/cmd/dnsx@v1.3.1
+go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@v3.11.1
 
-clone_or_update https://github.com/testssl/testssl.sh.git "$TOOLS_DIR/testssl.sh"
-clone_or_update https://github.com/sullo/nikto.git "$TOOLS_DIR/nikto"
+clone_or_update https://github.com/projectdiscovery/nuclei-templates.git "$TOOLS_DIR/nuclei-templates" v10.5.4
+clone_or_update https://github.com/testssl/testssl.sh.git "$TOOLS_DIR/testssl.sh" 4789cf3206c55d3308e69f73b6215ab45f3e02fa
+clone_or_update https://github.com/sullo/nikto.git "$TOOLS_DIR/nikto" 312645d873478a77986627ab1fc8cffe595e85d4
 ln -sfn "$TOOLS_DIR/testssl.sh/testssl.sh" "$BIN_DIR/testssl.sh"
 
 if ! PERL5LIB="$PERL_DIR/lib/perl5${PERL5LIB:+:$PERL5LIB}" perl -MXML::Writer -e 1 >/dev/null 2>&1; then
@@ -70,5 +74,4 @@ WRAPPER
     chmod 755 "$nikto_wrapper"
 fi
 
-nuclei -update-templates
 python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scanner.py" --check-tools

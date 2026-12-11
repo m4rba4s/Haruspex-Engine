@@ -3,24 +3,26 @@ from __future__ import annotations
 import http.client
 import ipaddress
 import json
-import subprocess
-import sys
 import ssl
+import subprocess  # nosec B404
+import sys
 from pathlib import Path
 from urllib.parse import quote
 
+from .runner import _clean_environment
 from .scope import Scope, ScopeError
 
 
 def _resolve_direct(target: str, timeout: int) -> list[str]:
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # nosec B603
             [sys.executable, str(Path(__file__).resolve().with_name("dns_worker.py")), target],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
+            env=_clean_environment(),
         )
     except subprocess.TimeoutExpired as exc:
         raise ScopeError(f"Direct DNS resolution exceeded {timeout}s") from exc
@@ -29,14 +31,23 @@ def _resolve_direct(target: str, timeout: int) -> list[str]:
     except json.JSONDecodeError as exc:
         detail = completed.stderr.strip() or "empty resolver response"
         raise ScopeError(f"DNS resolver failed: {detail}") from exc
+    if not isinstance(result, dict):
+        raise ScopeError("DNS resolver returned a non-object JSON document")
     if completed.returncode != 0 or "error" in result:
         raise ScopeError(f"DNS resolution failed: {result.get('error', completed.stderr.strip())}")
-    return list(result["addresses"])
+    addresses = result.get("addresses")
+    if not isinstance(addresses, list) or not all(isinstance(address, str) for address in addresses):
+        raise ScopeError("DNS resolver returned an invalid addresses field")
+    return addresses
 
 
 def _doh_query(target: str, query_type: str, timeout: int) -> list[str]:
-    connection = http.client.HTTPSConnection(
-        "dns.google", 443, timeout=timeout, context=ssl.create_default_context(),
+    # The default SSL context verifies certificates and hostnames for DoH.
+    connection = http.client.HTTPSConnection(  # nosemgrep
+        "dns.google",
+        443,
+        timeout=timeout,
+        context=ssl.create_default_context(),
     )
     try:
         connection.request(
@@ -49,10 +60,12 @@ def _doh_query(target: str, query_type: str, timeout: int) -> list[str]:
         if response.status != 200:
             raise ScopeError(f"DNS-over-HTTPS resolver returned HTTP {response.status}")
         document = json.loads(payload)
+        if not isinstance(document, dict) or not isinstance(document.get("Answer", []), list):
+            raise ScopeError("DNS-over-HTTPS resolver returned an invalid JSON shape")
         expected_type = 1 if query_type == "A" else 28
         addresses = []
         for answer in document.get("Answer", []):
-            if answer.get("type") != expected_type:
+            if not isinstance(answer, dict) or answer.get("type") != expected_type:
                 continue
             try:
                 addresses.append(ipaddress.ip_address(answer["data"]).compressed)
