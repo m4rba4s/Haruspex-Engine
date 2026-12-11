@@ -121,6 +121,10 @@ With `--active`, `waf-assessment` runs four bounded payload probes for SQL injec
 
 With `--active` and `--transport direct`, `network-assessment` sends the same bounded SQLi probe directly and through oniux. It records whether the WAF challenges Tor exits, allows them, or applies inconsistent enforcement. This validates reputation controls and telemetry without IP spoofing, proxy chains, source rotation, or stealth automation.
 
+## Temporal APT simulation
+
+With `--active`, `apt-simulation` runs bounded low-and-slow, periodic, burst, and jittered timing profiles. It measures coefficient of variation, p50/p95 latency, lag-1 autocorrelation, and Shannon entropy of inter-arrival intervals. Periodic unchallenged traffic becomes a temporal detection-gap finding with concrete Blue Team thresholds. No IP spoofing or proxy rotation is used.
+
 ## Prioritized findings
 
 After module execution, ScopeScan prints a short severity-sorted list of the most actionable results. ANSI colors follow severity and can be disabled with `--no-color` or the `NO_COLOR` environment variable. `--findings-limit` defaults to 12 and accepts 1–100. The same findings appear in JSON and as colored cards in `report.html`, with source, evidence, category, and remediation. Open ports are labelled as exposure observations rather than confirmed vulnerabilities.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.0 — Temporal APT simulation
+
+- Added low-and-slow, periodic, burst, and jittered timing profiles with bounded lab schedules.
+- Added CV, p50/p95, lag-1 autocorrelation, and Shannon entropy analysis with temporal detection-gap findings and Blue Team thresholds.
+
 ## 2.3.0 — Anonymity network assessment
 
 - Added direct-versus-oniux comparison for WAF/reputation enforcement, including inconsistent enforcement findings.

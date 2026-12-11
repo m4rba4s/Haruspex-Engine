@@ -4,6 +4,7 @@ import concurrent.futures
 from dataclasses import dataclass
 from typing import Any
 
+from .apt_simulation import run_apt_simulation
 from .checkpoint import CheckpointStore
 from .models import ModuleResult
 from .modules import ScanContext, ScanModule, available_modules, execute_module
@@ -67,6 +68,10 @@ def build_execution_plan(context: ScanContext) -> list[ExecutionPhase]:
         ExecutionPhase(
             "network-assessment",
             (ScanModule("network-assessment", "standard", "oniux", False, run_network_assessment),),
+        ),
+        ExecutionPhase(
+            "apt-simulation",
+            (ScanModule("apt-simulation", "standard", None, False, run_apt_simulation),),
         ),
         ExecutionPhase(
             "enrichment",

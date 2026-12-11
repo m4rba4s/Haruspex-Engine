@@ -24,6 +24,7 @@ scope_scanner/
 ├── waf_variants.py    # Encoding, case, whitespace, comment, HPP, JSON/form normalization coverage
 ├── network_assessment.py # Direct-vs-oniux reputation and enforcement analysis
 ├── network_probe.py   # Bounded oniux HTTP probe
+├── apt_simulation.py  # Timing profiles, CV, p95, lag-1, and entropy analysis
 ├── wordlists.py       # Pinned SecLists cache and integrity manifest
 ├── fuzzing.py         # Wildcard DNS, VHost, soft-404 calibrated content fuzz
 ├── findings.py        # Severity normalization, deduplication, prioritization
@@ -53,7 +54,7 @@ Every module returns status, timing, command metadata, summary/error, structured
 ### `ExecutionPhase`
 
 ```text
-discovery -> web-services -> waf-assessment -> network-assessment -> enrichment -> fuzzing -> active
+discovery -> web-services -> waf-assessment -> network-assessment -> apt-simulation -> enrichment -> fuzzing -> active
 ```
 
 The runner executes modules concurrently only inside a phase. Knowledge commits happen between phases, avoiding races and implicit module dependencies.
@@ -70,5 +71,6 @@ The checkpoint contains schema version, target, scope SHA-256, completed module 
 - Adaptive transport reduces request rate, applies bounded jitter, handles Retry-After, and stops at request/WAF budgets; it does not implement stealth bypass.
 - WAF payload assessments are active-only and label accepted payloads as potential detection gaps requiring manual validation, never as confirmed bypasses.
 - Anonymity assessment compares direct and oniux requests for defensive telemetry, without IP spoofing or proxy-chain source hiding.
+- APT simulation varies only request timing in bounded lab profiles and reports temporal detection gaps without source masking.
 - Sensitive file and JavaScript findings contain hashes and evidence metadata, never inline secrets.
 - External categories/broadcast Nmap scripts, Nuclei redirects, multi-step workflows, and out-of-scope discoveries are excluded.

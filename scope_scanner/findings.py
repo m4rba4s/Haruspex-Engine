@@ -828,6 +828,20 @@ def _universal_findings(source: str, data: dict[str, Any], active: bool = False)
                 f"oniux HTTP {text(data.get('onion', {}).get('status'))} — {text(comparison.get('assessment'))}",
                 "network-enforcement-gap",
             )
+    elif source == "apt-simulation":
+        for observation in records("observations"):
+            metrics = observation.get("metrics", {})
+            if (
+                observation.get("profile") == "periodic"
+                and observation.get("blocked", 0) == 0
+                and metrics.get("cv", 1) < 0.2
+            ):
+                add(
+                    "medium",
+                    "Periodic beacon pattern was not challenged",
+                    f"CV={text(metrics.get('cv'))}, lag1={text(metrics.get('lag1'))}, p95={text(metrics.get('p95'))}",
+                    "temporal-detection-gap",
+                )
     elif source == "fuzzing":
         for item in records("directories"):
             add(
@@ -946,6 +960,7 @@ def collect_findings(
             "waf-assessment",
             "waf-variants",
             "network-assessment",
+            "apt-simulation",
             "fuzzing",
         }:
             candidates.extend(_universal_findings(name, data, active))

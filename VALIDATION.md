@@ -1,7 +1,7 @@
 # Validation Record
 
 Validation date: 2026-12-11  
-Release: ScopeScan 2.3.0 — Universal assessment pipeline with anonymity network assessment
+Release: ScopeScan 2.4.0 — Universal assessment pipeline with temporal APT simulation
 
 ## Automated quality gate
 
@@ -14,12 +14,12 @@ Command: `make verify`
 | mypy | Passed, zero errors in 20 source files |
 | Bandit | Passed, zero findings |
 | Custom sink/SAST audit | Zero dangerous sinks; 5 reviewed diagnostic TLS warnings documented in `SECURITY.md` |
-| Semgrep | Passed: 205 Python/security/OWASP/CWE rules on 24 files, zero findings |
+| Semgrep | Passed: 205 Python/security/OWASP/CWE rules on 25 files, zero findings |
 | pip-audit | Passed: no known vulnerabilities in the installed verification environment |
-| Unit/integration/adversarial tests | **392/392 passed** |
+| Unit/integration/adversarial tests | **396/396 passed** |
 | Stress tests | Parallel commands, parallel timeout kills, concurrent same-target scans, atomic report races, 1,000-module report |
 | Branch coverage | **87% overall**, 99% DNS audit, 97% web audit and core modules |
-| Wheel build | `scope_scan-2.3.0-py3-none-any.whl` built successfully |
+| Wheel build | `scope_scan-2.4.0-py3-none-any.whl` built successfully |
 | Git whitespace validation | `git diff --check` passed |
 
 Private SAST evidence: `reports/security/`.
@@ -64,6 +64,10 @@ The variant generator produces nine controlled forms per payload family: raw, mi
 ## Anonymity network validation
 
 Tests cover the direct/oniux status matrix: challenged, allowed, consistent challenge, inconsistent enforcement, and transport error. The inconsistent-enforcement case is promoted to high priority. `identity_spoofing_used` and `proxy_chains_used` are explicitly false.
+
+## Temporal APT validation
+
+Deterministic schedules cover exponential low-and-slow, constant periodic, alternating burst, and lognormal jittered profiles. Tests verify bounded intervals, zero-CV metrics, four profile outputs, temporal detection-gap prioritization, and the absence of spoofing/proxy rotation.
 
 ## Resume validation
 
