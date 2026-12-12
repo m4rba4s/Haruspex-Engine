@@ -64,6 +64,22 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(result.status, "success")
         self.assertTrue(result.data["synthetic_oniux_addresses"])
 
+    def test_oniux_dns_does_not_mark_preflight_address_as_synthetic(self) -> None:
+        context = ScanContext(
+            "example.com",
+            "domain",
+            "quick",
+            "oniux",
+            Path(tempfile.gettempdir()),
+            60,
+            approved_addresses=["10.1.2.3"],
+        )
+        with patch("scope_scanner.modules._resolve_direct", return_value=["10.1.2.3"]):
+            result = run_dns(context)
+        self.assertFalse(result.data["synthetic_oniux_addresses"])
+        self.assertEqual(result.data["synthetic_addresses"], [])
+        self.assertIn("preflight-approved", result.data["note"])
+
     def test_deep_nmap_covers_all_tcp_ports(self) -> None:
         self.assertIn("-p-", nmap_command(self.context("deep")))
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.1 — Oniux telemetry correction
+
+- Distinguish actual preflight-approved addresses from synthetic onionmasq results per address instead of marking every oniux DNS result synthetic.
+- Verified direct/oniux egress, matching service certificates, findings, and reports on the intentionally vulnerable Altoro Mutual test site.
+
 ## 2.6.0 — Onion assessment transport
 
 - Added v3 `.onion` support using bounded SOCKS5h remote resolution with loopback-only proxy policy.

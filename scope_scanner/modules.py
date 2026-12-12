@@ -157,12 +157,19 @@ def run_dns(context: ScanContext) -> ModuleResult:
         result.duration_seconds = round(time.monotonic() - started, 3)
         result.finish("error", error=f"DNS resolution failed: {exc}")
         return result
-    synthetic = context.transport == "oniux"
+    approved = set(context.approved_addresses)
+    synthetic_addresses = sorted(
+        address for address in addresses if context.transport == "oniux" and address not in approved
+    )
+    synthetic = bool(synthetic_addresses)
     result.data = {
         "addresses": addresses,
         "synthetic_oniux_addresses": synthetic,
-        "note": "Onionmasq returns synthetic A/AAAA addresses; the requested hostname is authoritative"
+        "synthetic_addresses": synthetic_addresses,
+        "note": "Onionmasq returned synthetic A/AAAA addresses; the requested hostname is authoritative"
         if synthetic
+        else "Oniux resolver returned the preflight-approved address set"
+        if context.transport == "oniux"
         else None,
     }
     result.duration_seconds = round(time.monotonic() - started, 3)
