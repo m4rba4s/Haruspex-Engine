@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.2 — Async cancellation cleanup
+
+- Close never-started coroutines using the version-independent `cr_await` state instead of Python-specific `f_lasti` values.
+- Added a GC-backed regression test proving expired deadlines emit no unawaited-coroutine warnings.
+
 ## 2.6.1 — Oniux telemetry correction
 
 - Distinguish actual preflight-approved addresses from synthetic onionmasq results per address instead of marking every oniux DNS result synthetic.

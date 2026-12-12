@@ -204,6 +204,20 @@ class BoundedGatherTests(unittest.IsolatedAsyncioTestCase):
             await bounded_gather(work(), limit=1, deadline=time.monotonic() - 1)
         self.assertEqual(started, [])
 
+    async def test_expired_deadline_does_not_warn_after_gc(self) -> None:
+        async def work() -> None:
+            return None
+
+        with warnings.catch_warnings(record=True) as captured:
+            warnings.simplefilter("always", RuntimeWarning)
+            try:
+                await bounded_gather(work(), limit=1, deadline=time.monotonic() - 1)
+            except TimeoutError:
+                pass
+            gc.collect()
+        runtime_warnings = [item for item in captured if issubclass(item.category, RuntimeWarning)]
+        self.assertEqual(runtime_warnings, [])
+
     async def test_errors_propagate_and_siblings_are_cancelled(self) -> None:
         cancelled: list[str] = []
 

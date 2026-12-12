@@ -295,9 +295,9 @@ def _discard_unstarted(awaitables: tuple[Awaitable[T], ...]) -> list[asyncio.Fut
     for awaitable in awaitables:
         if isinstance(awaitable, CoroutineType):
             frame = awaitable.cr_frame
-            if frame is not None and frame.f_lasti < 0:
-                # The coroutine never started; close it explicitly so that
-                # Python does not report it as "never awaited".
+            if frame is not None and awaitable.cr_await is None:
+                # A live coroutine with no current await has never started.
+                # Unlike f_lasti, this is stable across supported Python versions.
                 awaitable.close()
         elif isinstance(awaitable, asyncio.Future):
             if not awaitable.done():
