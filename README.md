@@ -21,6 +21,7 @@ The WAF assessment module exists for authorized purple-team validation: it docum
 - Detection Studio with Sigma, YARA, Suricata, bpftrace, MITRE ATT&CK mappings, and positive/negative fixtures.
 - Scoped evidence graphs, deterministic critical paths, independent-evidence confidence scoring, and regression reports.
 - Typed async backpressure primitives and a validated plugin SDK.
+- v3 `.onion` HTTP assessment through bounded SOCKS5h remote resolution with explicit unsupported-module telemetry.
 - `quick`, `standard`, and `deep` profiles.
 - Direct TCP connect scanning without root-only raw socket modes.
 - Default execution of the entire scanner inside an `oniux` network namespace, with an explicit direct-mode option.
@@ -146,6 +147,16 @@ With `--active` and `--transport direct`, `network-assessment` sends the same bo
 
 With `--active`, `apt-simulation` runs bounded low-and-slow, periodic, burst, and jittered timing profiles. It measures coefficient of variation, p50/p95 latency, lag-1 autocorrelation, and Shannon entropy of inter-arrival intervals. Periodic unchallenged traffic becomes a temporal detection-gap finding with concrete Blue Team thresholds. No IP spoofing or proxy rotation is used.
 
+## Onion services
+
+Exact v3 `.onion` targets are supported only with `--transport oniux`. Add the full 56-character onion hostname to `scope.txt`. ScopeScan bypasses ordinary A/AAAA preflight and performs bounded SOCKS5h remote resolution through `127.0.0.1:9050` by default. Override the listener with `SCOPE_SCAN_SOCKS_PROXY=socks5h://127.0.0.1:9050`; only loopback `socks5h` endpoints without credentials are accepted. Direct mode and generic proxy chaining are rejected.
+
+The built-in HTTP probe, web audit, WAF variants, and APT simulation use the SOCKS5h tunnel. DNS, Nmap, raw TLS, CT/cloud, fuzzing, Nuclei, Nikto, and other inapplicable engines return explicit `skipped` telemetry rather than pretending to support onion routing. No redirects are followed outside the declared onion hostname.
+
+```bash
+scope-scan <full-v3-address>.onion --team blue --scope scope.txt --profile quick --transport oniux --yes
+```
+
 ## Prioritized findings
 
 After module execution, ScopeScan prints a short severity-sorted list of the most actionable results. ANSI colors follow severity and can be disabled with `--no-color` or the `NO_COLOR` environment variable. `--findings-limit` defaults to 12, accepts 1–100, and limits only terminal output. JSON and HTML retain the complete deduplicated finding set so detection generation and regression never mistake truncation for remediation. Findings include source, evidence, category, confidence, and remediation. Open ports are labelled as exposure observations rather than confirmed vulnerabilities.
@@ -186,4 +197,6 @@ The production gate runs compilation, Ruff, mypy, Bandit, Semgrep (Python/securi
 
 Focused commands: `make test`, `make stress`, `make check`, and `make coverage`.
 
-See [UNIVERSAL_ARCHITECTURE.md](UNIVERSAL_ARCHITECTURE.md), [ANALYSIS_DESIGN.md](ANALYSIS_DESIGN.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [TESTING.md](TESTING.md), [VALIDATION.md](VALIDATION.md), [PRESENTATION.md](PRESENTATION.md), [SUPPLY_CHAIN.md](SUPPLY_CHAIN.md), and [CHANGELOG.md](CHANGELOG.md) for trust boundaries, analysis contracts, operating policy, the validation playbook, and a five-minute demo script.
+Release 2.6.0 validation: 630/630 tests, 87% branch coverage, mypy clean on 33 source files, 206 Semgrep rules with zero findings, and a clean pip-audit. Direct Red and Purple standard-active runs each completed 12 success plus 2 expected skips; direct Blue quick completed 4 success. Red, Blue, and Purple quick oniux/onion runs each completed HTTP 200 with 1 success and 3 explicit unsupported-module skips, with zero errors or timeouts. The 2.6.0 wheel contains the SOCKS5h transport module.
+
+See [PRESENTATION.md](PRESENTATION.md) and [CHANGELOG.md](CHANGELOG.md) for the demo script and release history.

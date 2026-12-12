@@ -4,7 +4,6 @@ import json
 import shutil
 import sys
 import time
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -46,8 +45,7 @@ def run_network_assessment(context: ScanContext) -> ModuleResult:
     url = f"https://{format_url_host(context.target)}/search?{query}"
     policy = AdaptivePolicy(base_delay=0.01, max_requests=1)
     direct = _safe_get(url, context, policy, min(15, context.timeout))
-    probe_script = Path(__file__).resolve().with_name("network_probe.py")
-    command = [oniux, "--no-private-tmp", sys.executable, str(probe_script), url]
+    command = [oniux, "--no-private-tmp", sys.executable, "-m", "scope_scanner.network_probe", url]
     run_command("network-onion-probe", command, context.output_dir, min(60, context.timeout))
     onion_document: dict[str, Any] = {"status": 0, "error": "No probe output"}
     stdout_path = context.output_dir / "network-onion-probe.stdout.txt"

@@ -9,6 +9,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from .models import ModuleResult
 from .modules import ScanContext, format_url_host
+from .onion import is_onion_host, open_http_connection, socks5_proxy_from_environment
 from .waf_assessment import assess_response
 from .web_audit import AdaptivePolicy, _safe_get
 
@@ -60,14 +61,25 @@ def _inline_comment(value: str) -> str:
     return value.replace("${", "$<!-- -->{") if "${" in value else value
 
 
-def _request_post(url: str, variant: ProbeVariant, timeout: int) -> dict[str, Any]:
+def _request_post(url: str, variant: ProbeVariant, timeout: int, transport: str = "direct") -> dict[str, Any]:
     parsed = urlsplit(url)
     host = parsed.hostname or ""
     secure = parsed.scheme == "https"
     port = parsed.port or (443 if secure else 80)
     path = parsed.path or "/"
     connection: http.client.HTTPConnection
-    if secure:
+    if is_onion_host(host):
+        if transport != "oniux":
+            raise OSError(".onion POST probes require oniux transport")
+        connection = open_http_connection(
+            host,
+            port,
+            secure,
+            timeout,
+            ssl_context=ssl.create_default_context() if secure else None,
+            proxy=socks5_proxy_from_environment(),
+        )
+    elif secure:
         # Default SSL context verifies certificates and hostnames.
         connection = http.client.HTTPSConnection(  # nosemgrep
             host, port, timeout=timeout, context=ssl.create_default_context()
@@ -106,10 +118,10 @@ def _safe_post(
         return {"status": 0, "error": "Out-of-scope URL skipped", "headers": {}, "body": b""}
     try:
         policy.before_request()
-        response = _request_post(url, variant, timeout)
+        response = _request_post(url, variant, timeout, context.transport)
         policy.after_request(response.get("status", 0), response.get("headers", {}).get("retry-after"), url)
         return response
-    except (OSError, http.client.HTTPException, ssl.SSLError, RuntimeError) as exc:
+    except (OSError, http.client.HTTPException, ssl.SSLError, RuntimeError, ValueError) as exc:
         return {"status": 0, "error": f"{type(exc).__name__}: {exc}", "headers": {}, "body": b""}
 
 

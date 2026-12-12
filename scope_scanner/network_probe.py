@@ -6,6 +6,8 @@ import json
 import ssl
 from urllib.parse import urlsplit
 
+from .onion import is_onion_host, open_http_connection, socks5_proxy_from_environment
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -19,7 +21,20 @@ def main() -> int:
     if parsed.query:
         path += f"?{parsed.query}"
     connection: http.client.HTTPConnection
-    if secure:
+    if is_onion_host(host):
+        try:
+            connection = open_http_connection(
+                host,
+                port,
+                secure,
+                20,
+                ssl_context=ssl.create_default_context() if secure else None,
+                proxy=socks5_proxy_from_environment(),
+            )
+        except (OSError, ssl.SSLError, ValueError) as exc:
+            print(json.dumps({"status": 0, "headers": {}, "error": f"{type(exc).__name__}: {exc}"}))
+            return 1
+    elif secure:
         # Default SSL context verifies certificates and hostnames.
         connection = http.client.HTTPSConnection(  # nosemgrep
             host, port, timeout=20, context=ssl.create_default_context()

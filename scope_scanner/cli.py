@@ -161,6 +161,7 @@ def _exec_oniux(args: argparse.Namespace) -> int:
         "TMPDIR",
         "SSL_CERT_FILE",
         "SSL_CERT_DIR",
+        "SCOPE_SCAN_SOCKS_PROXY",
     }
     environment = {key: value for key, value in os.environ.items() if key in allowed_environment}
     environment["NMAP_UNPRIVILEGED"] = "1"
@@ -453,7 +454,13 @@ def main(argv: list[str] | None = None) -> int:
             "max_artifact_mb": args.max_artifact_mb,
             "allow_private": args.allow_private,
             "approved_addresses": approved_addresses,
-            "endpoint_resolver": "system" if args.transport == "direct" else "dns.google/resolve over HTTPS",
+            "endpoint_resolver": (
+                "system"
+                if args.transport == "direct"
+                else "SOCKS5h remote .onion resolution"
+                if target.endswith(".onion")
+                else "dns.google/resolve over HTTPS"
+            ),
             "binary_fingerprints": binary_fingerprints,
             "oniux_namespace": os.environ.get("SCOPE_SCAN_ONIUX_ACTIVE") == "1",
         },

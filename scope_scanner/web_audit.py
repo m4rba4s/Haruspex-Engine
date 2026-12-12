@@ -14,6 +14,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from . import __version__
 from .models import ModuleResult
 from .modules import ScanContext, format_url_host
+from .onion import is_onion_host, open_http_connection, socks5_proxy_from_environment
 
 
 @dataclass(slots=True)
@@ -77,7 +78,18 @@ def fingerprint_waf(headers: dict[str, str], body: str) -> str | None:
     return None
 
 
-def _connection(host: str, port: int, secure: bool, timeout: int):
+def _connection(host: str, port: int, secure: bool, timeout: int, transport: str = "direct"):
+    if is_onion_host(host):
+        if transport != "oniux":
+            raise OSError(".onion HTTP probes require oniux transport")
+        return open_http_connection(
+            host,
+            port,
+            secure,
+            timeout,
+            ssl_context=ssl.create_default_context() if secure else None,
+            proxy=socks5_proxy_from_environment(),
+        )
     if secure:
         # Default SSL context verifies certificates and hostnames.
         return http.client.HTTPSConnection(  # nosemgrep
@@ -86,7 +98,13 @@ def _connection(host: str, port: int, secure: bool, timeout: int):
     return http.client.HTTPConnection(host, port, timeout=timeout)
 
 
-def _request(url: str, timeout: int, policy: AdaptivePolicy, max_body: int = 2 * 1024 * 1024) -> dict[str, Any]:
+def _request(
+    url: str,
+    timeout: int,
+    policy: AdaptivePolicy,
+    max_body: int = 2 * 1024 * 1024,
+    transport: str = "direct",
+) -> dict[str, Any]:
     parsed = urlsplit(url)
     host = parsed.hostname or ""
     secure = parsed.scheme == "https"
@@ -95,7 +113,10 @@ def _request(url: str, timeout: int, policy: AdaptivePolicy, max_body: int = 2 *
     if parsed.query:
         path += f"?{parsed.query}"
     policy.before_request()
-    connection = _connection(host, port, secure, timeout)
+    if is_onion_host(host):
+        connection = _connection(host, port, secure, timeout, transport)
+    else:
+        connection = _connection(host, port, secure, timeout)
     try:
         host_header = format_url_host(host)
         default_port = 443 if secure else 80
@@ -134,8 +155,8 @@ def _safe_get(url: str, context: ScanContext, policy: AdaptivePolicy, timeout: i
     if not _same_scope(url, context):
         return {"url": url, "error": "Out-of-scope URL skipped", "status": 0, "headers": {}, "body": b""}
     try:
-        return _request(url, timeout, policy)
-    except (OSError, http.client.HTTPException, ssl.SSLError, RuntimeError) as exc:
+        return _request(url, timeout, policy, transport=context.transport)
+    except (OSError, http.client.HTTPException, ssl.SSLError, RuntimeError, ValueError) as exc:
         return {"url": url, "error": f"{type(exc).__name__}: {exc}", "status": 0, "headers": {}, "body": b""}
 
 

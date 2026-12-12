@@ -19,10 +19,28 @@ from . import __version__
 from .discovery import DiscoveryStore
 from .endpoint import _resolve_direct
 from .models import ModuleResult
+from .onion import is_onion_host, open_http_connection, socks5_proxy_from_environment
 from .runner import run_command
 from .scope import Scope, ScopeError
 
 _PROFILE_RANK = {"quick": 0, "standard": 1, "deep": 2}
+_ONION_UNSUPPORTED_MODULES = {
+    "dns",
+    "tls",
+    "nmap",
+    "httpx",
+    "subfinder",
+    "dnsx",
+    "testssl",
+    "nuclei-http",
+    "nuclei-https",
+    "nikto",
+    "dns-audit",
+    "tls-audit",
+    "cloud-audit",
+    "fuzzing",
+    "network-assessment",
+}
 
 
 def format_url_host(target: str) -> str:
@@ -104,6 +122,13 @@ def _binary(context: ScanContext, name: str) -> str:
 
 
 def execute_module(module: ScanModule, context: ScanContext) -> ModuleResult:
+    if is_onion_host(context.target) and module.name in _ONION_UNSUPPORTED_MODULES:
+        result = ModuleResult(name=module.name)
+        result.finish(
+            "skipped",
+            error=f"{module.name} does not support v3 .onion targets; use the SOCKS5h HTTP modules",
+        )
+        return result
     if module.name in {"nuclei-http", "nuclei-https", "nikto"} and not context.active:
         result = ModuleResult(name=module.name)
         result.finish("skipped", error="Active vulnerability and credential-capable checks require explicit --active")
@@ -156,10 +181,25 @@ def _http_probe(context: ScanContext, scheme: str, port: int, deadline: float) -
         return probe
     timeout = min(remaining, 20)
     connection: http.client.HTTPConnection
+    tls_context = None
     if scheme == "https":
         tls_context = ssl.create_default_context()
         tls_context.check_hostname = False
         tls_context.verify_mode = ssl.CERT_NONE
+    if is_onion_host(context.target):
+        try:
+            connection = open_http_connection(
+                context.target,
+                port,
+                scheme == "https",
+                timeout,
+                ssl_context=tls_context,
+                proxy=socks5_proxy_from_environment(),
+            )
+        except (OSError, ssl.SSLError, ValueError) as exc:
+            probe["error"] = f"{type(exc).__name__}: {exc}"
+            return probe
+    elif scheme == "https":
         # Diagnostic TLS probing is explicitly marked as unverified in the result.
         connection = http.client.HTTPSConnection(  # nosemgrep
             context.target,

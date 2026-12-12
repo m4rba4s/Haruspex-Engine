@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.6.0 — Onion assessment transport
+
+- Added v3 `.onion` support using bounded SOCKS5h remote resolution with loopback-only proxy policy.
+- Integrated SOCKS5h HTTP into built-in probes, web audit, WAF variants, APT simulation, and network telemetry.
+- Added explicit skipped telemetry for DNS, Nmap, raw TLS, cloud, fuzzing, and external engines that do not apply to onion targets.
+- Added endpoint preflight, proxy validation, standalone probe support, and real Red/Blue/Purple oniux reports.
+
 ## 2.5.0 — Purple Evidence Engine
 
 - Added separate Red, Blue, and Purple interactive workflows with team-aware execution plans and oniux propagation.

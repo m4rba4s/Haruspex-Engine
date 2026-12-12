@@ -40,6 +40,13 @@ class EndpointPolicyTests(unittest.TestCase):
     def test_ip_target_does_not_resolve_externally(self) -> None:
         self.assertEqual(resolve_endpoint("192.0.2.1", "ip", "oniux"), ["192.0.2.1"])
 
+    def test_onion_uses_socks_without_dns_or_ip_approval(self) -> None:
+        host = "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion"
+        self.assertEqual(resolve_endpoint(host, "domain", "oniux"), [])
+        self.assertEqual(require_approved_addresses(self.scope, host, [], False), [])
+        with self.assertRaises(ScopeError):
+            resolve_endpoint(host, "domain", "direct")
+
 
 if __name__ == "__main__":
     unittest.main()

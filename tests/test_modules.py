@@ -3,7 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scope_scanner.models import ModuleResult
 from scope_scanner.modules import (
@@ -17,6 +17,7 @@ from scope_scanner.modules import (
     parse_json_lines,
     parse_nmap_xml,
     run_dns,
+    run_http,
     run_nikto,
     run_nuclei_http,
 )
@@ -134,6 +135,30 @@ class ModuleTests(unittest.TestCase):
         self.assertNotIn("subfinder", names)
         self.assertNotIn("dnsx", names)
         self.assertIn("nmap", names)
+
+    def test_onion_unsupported_module_is_explicitly_skipped(self) -> None:
+        host = "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion"
+        context = ScanContext(host, "domain", "quick", "oniux", Path(tempfile.gettempdir()), 60)
+        module = ScanModule("nmap", "quick", "nmap", False, lambda _: None)
+        result = execute_module(module, context)
+        self.assertEqual(result.status, "skipped")
+        self.assertIn("SOCKS5h", result.error)
+
+    def test_onion_http_uses_socks_connection(self) -> None:
+        host = "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion"
+        context = ScanContext(host, "domain", "quick", "oniux", Path(tempfile.gettempdir()), 60)
+        response = Mock(status=200, reason="OK")
+        response.getheaders.return_value = []
+        response.read.return_value = b"<title>Onion lab</title>"
+        connection = Mock()
+        connection.sock = Mock()
+        connection.getresponse.return_value = response
+        with patch("scope_scanner.modules.open_http_connection", return_value=connection) as open_connection:
+            result = run_http(context)
+        self.assertEqual(result.status, "success")
+        self.assertEqual(open_connection.call_count, 2)
+        self.assertEqual(result.data["probes"][0]["status"], 200)
+        self.assertEqual(result.data["probes"][0]["title"], "Onion lab")
 
     def test_missing_binary_is_skipped(self) -> None:
         module = next(module for module in available_modules(self.context()) if module.name == "nmap")

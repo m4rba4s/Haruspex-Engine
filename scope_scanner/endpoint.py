@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import __version__
+from .onion import is_onion_host, socks5_proxy_from_environment
 from .runner import _clean_environment
 from .scope import Scope, ScopeError
 
@@ -82,6 +83,14 @@ def _doh_query(target: str, query_type: str, timeout: int) -> list[str]:
 def resolve_endpoint(target: str, target_kind: str, transport: str, timeout: int = 15) -> list[str]:
     if target_kind == "ip":
         return [target]
+    if is_onion_host(target):
+        if transport != "oniux":
+            raise ScopeError(".onion targets require --transport oniux with SOCKS5h remote resolution")
+        try:
+            socks5_proxy_from_environment()
+        except ValueError as exc:
+            raise ScopeError(f"Invalid .onion SOCKS5 proxy configuration: {exc}") from exc
+        return []
     if transport == "oniux":
         addresses = set(_doh_query(target, "A", timeout))
         addresses.update(_doh_query(target, "AAAA", timeout))
@@ -95,6 +104,8 @@ def require_approved_addresses(
     addresses: list[str],
     allow_private: bool,
 ) -> list[str]:
+    if is_onion_host(target):
+        return []
     if not addresses:
         raise ScopeError(f"Target {target!r} resolved to no A/AAAA addresses")
     approved = sorted({ipaddress.ip_address(address).compressed for address in addresses})
