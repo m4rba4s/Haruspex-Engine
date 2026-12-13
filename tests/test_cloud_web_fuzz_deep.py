@@ -1726,6 +1726,37 @@ class FuzzingTests(_ContextCase):
             run_fuzzing(context)
         self.assertEqual(transport.roots, {"[2001:db8::1]"})
 
+    def test_run_fuzzing_skips_unreachable_vhost_and_directory_endpoints(self) -> None:
+        context = self.make_context(
+            target="example.com",
+            profile="quick",
+            scope=Scope(suffixes={"example.com"}),
+            approved_addresses=["203.0.113.10"],
+        )
+        manager = _FakeWordlistManager({"subdomains": [], "vhost": ["admin", "api"], "directories": ["secret"]})
+        transport = _FakeFuzzTransport(lambda url, host_header: (0, {}, b""))
+        with (
+            self._patch_manager(manager),
+            patch("scope_scanner.fuzzing._resolve", return_value=[]),
+            patch("scope_scanner.fuzzing._request", transport),
+        ):
+            result = run_fuzzing(context)
+        self.assertEqual(result.status, "success")
+        self.assertFalse([call for call in transport.calls if call["host_header"]])
+        self.assertFalse([call for call in transport.calls if str(call["url"]).endswith("/secret")])
+        self.assertGreaterEqual(len(result.data["errors"]), 2)
+
+    def test_wordlist_manager_suppresses_prompt_when_env_set(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            manager = WordlistManager(Path(directory))
+            self.assertFalse(manager.is_cached("subdomains", "quick"))
+            with (
+                patch.dict("os.environ", {"SCOPE_SCAN_NO_WORDLIST_PROMPT": "1"}),
+                patch("builtins.input") as prompt,
+            ):
+                self.assertIsNone(manager.ensure("subdomains", "quick", auto_download=False))
+            prompt.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

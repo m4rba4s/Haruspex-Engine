@@ -73,6 +73,13 @@ class WordlistManager:
                 digest.update(chunk)
         return digest.hexdigest() == expected_hash
 
+    def is_cached(self, kind: str, profile: str) -> bool:
+        if kind not in _PATHS or profile not in _PATHS[kind]:
+            return False
+        expected_hash = self._manifest().get(f"{kind}/{profile}", "")
+        destination = self.cache_dir / f"{kind}-{profile}.txt"
+        return bool(expected_hash) and self._valid_file(destination, expected_hash)
+
     def ensure(self, kind: str, profile: str, auto_download: bool) -> Wordlist | None:
         if kind not in _PATHS or profile not in _PATHS[kind]:
             raise ValueError(f"Unknown wordlist profile: {kind}/{profile}")
@@ -84,6 +91,8 @@ class WordlistManager:
         if expected_hash and self._valid_file(destination, expected_hash):
             return Wordlist(kind, profile, destination, expected_hash)
         if not auto_download:
+            if os.environ.get("SCOPE_SCAN_NO_WORDLIST_PROMPT") == "1":
+                return None
             try:
                 answer = input(f"Download {kind} wordlist for {profile}? [y/N]: ").strip().lower()
             except (EOFError, KeyboardInterrupt):

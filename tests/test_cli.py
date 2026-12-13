@@ -124,6 +124,41 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertFalse(Scope.load(scope_path).allows("outside.test"))
 
+    def test_scan_confirmation_prompts_for_wordlists_upfront_without_hanging_later(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scope_path = root / "scope.txt"
+            scope_path.write_text("127.0.0.1/32\n", encoding="utf-8")
+            captured: list[bool] = []
+
+            def fake_plan(context):  # noqa: ANN001
+                captured.append(context.auto_download)
+                return []
+
+            answers = iter(["SCAN", "n"])
+            with (
+                patch("builtins.input", side_effect=lambda _="": next(answers)),
+                patch("scope_scanner.cli.WordlistManager.is_cached", return_value=False),
+                patch("scope_scanner.cli.build_execution_plan", side_effect=fake_plan),
+            ):
+                code = cli.main(
+                    [
+                        "127.0.0.1",
+                        "--team",
+                        "red",
+                        "--profile",
+                        "standard",
+                        "--transport",
+                        "direct",
+                        "--scope",
+                        str(scope_path),
+                        "--output",
+                        str(root / "reports"),
+                    ]
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(captured, [False])
+
 
 if __name__ == "__main__":
     unittest.main()

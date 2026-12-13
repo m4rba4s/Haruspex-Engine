@@ -107,6 +107,7 @@ def _discovery(url: str, source: str, **metadata: Any) -> dict[str, Any]:
 def run_fuzzing(context: ScanContext) -> ModuleResult:
     result = ModuleResult(name="fuzzing")
     started = time.monotonic()
+    deadline = started + max(1, context.timeout)
     manager = WordlistManager()
     profile_limits = {"quick": (25, 25), "standard": (200, 250), "deep": (1000, 1500)}
     dns_limit, directory_limit = profile_limits[context.profile]
@@ -117,7 +118,7 @@ def run_fuzzing(context: ScanContext) -> ModuleResult:
     directory_results = []
     wildcard_addresses: set[str] = set()
 
-    if context.target_kind == "domain":
+    if context.target_kind == "domain" and time.monotonic() < deadline:
         for _ in range(2):
             wildcard_addresses.update(_resolve(f"scope-scan-{secrets.randbelow(1_000_000_000)}.{context.target}"))
         wordlist = manager.ensure("subdomains", context.profile, context.auto_download)
@@ -125,6 +126,8 @@ def run_fuzzing(context: ScanContext) -> ModuleResult:
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
             futures = {}
             for entry in candidates:
+                if time.monotonic() >= deadline:
+                    break
                 hostname = f"{entry}.{context.target}"
                 if context.scope and context.scope.allows(hostname):
                     futures[executor.submit(_resolve, hostname)] = hostname
@@ -138,18 +141,26 @@ def run_fuzzing(context: ScanContext) -> ModuleResult:
                         {"kind": "domain", "value": hostname, "source": "dns-fuzz", "metadata": dns_record}
                     )
 
-    vhost_wordlist = manager.ensure("vhost", context.profile, context.auto_download)
+    vhost_wordlist = (
+        manager.ensure("vhost", context.profile, context.auto_download) if time.monotonic() < deadline else None
+    )
     vhost_candidates = manager.entries(vhost_wordlist, min(100, dns_limit)) if vhost_wordlist else []
     for address in context.approved_addresses[:3]:
-        if not vhost_candidates:
+        if not vhost_candidates or time.monotonic() >= deadline:
             break
         base_url = f"http://{format_url_host(address)}/"
-        baseline = _request(base_url, None, min(10, context.timeout))
+        request_timeout = min(10, max(1, int(deadline - time.monotonic())))
+        baseline = _request(base_url, None, request_timeout)
+        if baseline["status"] == 0:
+            errors.append(f"Skipped unreachable vhost target: {base_url}")
+            continue
         for entry in vhost_candidates:
+            if time.monotonic() >= deadline:
+                break
             hostname = f"{entry}.{context.target}" if context.target_kind == "domain" else entry
             if context.scope and not context.scope.allows(hostname):
                 continue
-            response = _request(base_url, hostname, min(10, context.timeout))
+            response = _request(base_url, hostname, min(10, max(1, int(deadline - time.monotonic()))))
             if response["status"] and not _similar(response["signature"], baseline["signature"]):
                 vhost_record = {
                     "ip": address,
@@ -166,7 +177,9 @@ def run_fuzzing(context: ScanContext) -> ModuleResult:
     }
     if context.discoveries:
         base_urls.update(_canonical_url(url) for url in context.discoveries.values("url"))
-    directory_wordlist = manager.ensure("directories", context.profile, context.auto_download)
+    directory_wordlist = (
+        manager.ensure("directories", context.profile, context.auto_download) if time.monotonic() < deadline else None
+    )
     paths = manager.entries(directory_wordlist, directory_limit) if directory_wordlist else []
     sensitive = [
         ".env",
@@ -181,16 +194,31 @@ def run_fuzzing(context: ScanContext) -> ModuleResult:
     ]
     paths = list(dict.fromkeys(sensitive + paths))
     for base_url in sorted(base_urls)[:5]:
-        calibration = []
+        if time.monotonic() >= deadline:
+            errors.append("Fuzzing deadline reached before probing remaining endpoints")
+            break
+        calibration_responses = []
         for _ in range(3):
+            if time.monotonic() >= deadline:
+                break
             impossible = f"scope-scan-{secrets.randbelow(1_000_000_000)}.invalid"
-            calibration.append(
-                _request(f"{base_url.rstrip('/')}/{impossible}", None, min(10, context.timeout))["signature"]
+            calibration_responses.append(
+                _request(
+                    f"{base_url.rstrip('/')}/{impossible}",
+                    None,
+                    min(10, max(1, int(deadline - time.monotonic()))),
+                )
             )
+        if not calibration_responses or all(item["status"] == 0 for item in calibration_responses):
+            errors.append(f"Skipped unreachable directory target: {base_url}")
+            continue
+        calibration = [item["signature"] for item in calibration_responses]
 
         def check(path: str, base_url=base_url, calibration=calibration) -> dict[str, Any] | None:
+            if time.monotonic() >= deadline:
+                return None
             url = f"{base_url.rstrip('/')}/{path.lstrip('/')}"
-            response = _request(url, None, min(10, context.timeout))
+            response = _request(url, None, min(10, max(1, int(deadline - time.monotonic()))))
             if response["status"] in {0, 401, 403, 404, 410, 429} or response["status"] >= 400:
                 return None
             if any(_similar(response["signature"], baseline) for baseline in calibration):

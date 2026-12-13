@@ -28,6 +28,7 @@ from .orchestrator import build_execution_plan, execute_phases, filter_execution
 from .regression import compare_reports, write_regression_report
 from .report import write_reports
 from .scope import Scope, ScopeError, normalize_target
+from .wordlists import WordlistManager
 
 _PROFILES = ("quick", "standard", "deep")
 _TRANSPORTS = ("direct", "oniux")
@@ -424,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
     except ScopeError as exc:
         parser.exit(2, f"scope-scan: scope error: {exc}\n")
 
+    auto_download = args.yes
     if not args.yes:
         try:
             confirmation = input(f"Type SCAN to run {args.profile} authorized assessment of {target}: ").strip()
@@ -433,6 +435,26 @@ def main(argv: list[str] | None = None) -> int:
         if confirmation != "SCAN":
             print("Cancelled")
             return 2
+        if args.team != "blue" and args.profile != "quick":
+            required_kinds = (
+                ("subdomains", "vhost", "directories") if target_kind == "domain" else ("vhost", "directories")
+            )
+            manager = WordlistManager()
+            if any(not manager.is_cached(kind, args.profile) for kind in required_kinds):
+                try:
+                    dl_choice = (
+                        input(f"Download missing SecLists wordlists for {args.profile} fuzzing? [y/N]: ")
+                        .strip()
+                        .lower()
+                    )
+                except (EOFError, KeyboardInterrupt):
+                    print("\nCancelled")
+                    return 2
+                auto_download = dl_choice in {"y", "yes"}
+    if auto_download:
+        os.environ.pop("SCOPE_SCAN_NO_WORDLIST_PROMPT", None)
+    else:
+        os.environ["SCOPE_SCAN_NO_WORDLIST_PROMPT"] = "1"
 
     completed: set[str] = set()
     initial_results: list[dict] = []
@@ -493,7 +515,7 @@ def main(argv: list[str] | None = None) -> int:
         scope=scope,
         nuclei_templates=nuclei_templates,
         discoveries=discoveries,
-        auto_download=args.yes,
+        auto_download=auto_download,
     )
     execution_plan = filter_execution_plan(build_execution_plan(context), args.team)
     modules = [module for phase in execution_plan for module in phase.modules]
