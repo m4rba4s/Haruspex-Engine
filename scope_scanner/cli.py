@@ -14,6 +14,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import __version__
 from .analysis import generate_analysis
@@ -26,7 +27,7 @@ from .modules import ScanContext
 from .orchestrator import build_execution_plan, execute_phases, filter_execution_plan
 from .regression import compare_reports, write_regression_report
 from .report import write_reports
-from .scope import Scope, ScopeError
+from .scope import Scope, ScopeError, normalize_target
 
 _PROFILES = ("quick", "standard", "deep")
 _TRANSPORTS = ("direct", "oniux")
@@ -73,6 +74,93 @@ def tool_status() -> int:
     return 0
 
 
+def _extract_interactive_target(raw: str) -> tuple[str, str]:
+    value = raw.strip()
+    if not value:
+        raise ScopeError("Target cannot be empty")
+    if "://" in value:
+        try:
+            parsed = urlsplit(value)
+            hostname = parsed.hostname
+        except ValueError as exc:
+            raise ScopeError(f"Invalid URL: {value!r}") from exc
+        if parsed.username or parsed.password:
+            raise ScopeError("URL credentials are not allowed")
+        if not hostname:
+            raise ScopeError(f"Could not extract host from URL: {value!r}")
+        return normalize_target(hostname)
+    try:
+        return normalize_target(value)
+    except ScopeError:
+        if "@" not in value and ("/" in value or ":" in value):
+            try:
+                hostname = urlsplit(f"http://{value}").hostname
+            except ValueError:
+                hostname = None
+            if hostname:
+                return normalize_target(hostname)
+        raise
+
+
+def _prompt_target() -> str:
+    while True:
+        raw = input("Domain, IP, or URL: ").strip()
+        try:
+            _, normalized = _extract_interactive_target(raw)
+        except ScopeError as exc:
+            print(f"Invalid target: {exc}")
+            continue
+        return normalized
+
+
+def _prompt_choice(label: str, options: tuple[str, ...], default: str) -> str:
+    numbered = ", ".join(f"[{index}] {option}" for index, option in enumerate(options, 1))
+    by_number = {str(index): option for index, option in enumerate(options, 1)}
+    while True:
+        raw = input(f"{label} {numbered} ({default}): ").strip().lower()
+        if not raw:
+            return default
+        if raw in by_number:
+            return by_number[raw]
+        if raw in options:
+            return raw
+        print(f"Invalid choice {raw!r}. Enter 1-{len(options)} or one of: {', '.join(options)}.")
+
+
+def _append_scope_entries(path: Path, entries: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    prefix = ""
+    if path.is_file():
+        existing = path.read_text(encoding="utf-8")
+        if existing and not existing.endswith("\n"):
+            prefix = "\n"
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(prefix + "\n".join(entries) + "\n")
+
+
+def _ensure_interactive_scope(args: argparse.Namespace) -> bool:
+    scope_path = args.scope.resolve()
+    target_kind, normalized = normalize_target(args.target)
+    args.target = normalized
+    try:
+        scope = Scope.load(scope_path)
+    except ScopeError:
+        scope = None
+    if scope is not None and scope.allows(normalized):
+        return True
+    add = input(f"Target '{normalized}' is not in {args.scope}. Add it? [Y/n]: ").strip().lower()
+    if add and add not in {"y", "yes"}:
+        return False
+    entries = [normalized]
+    if target_kind == "domain" and not normalized.endswith(".onion"):
+        include_subdomains = input(f"Include subdomains (.{normalized})? [y/N]: ").strip().lower()
+        if include_subdomains in {"y", "yes"}:
+            entries.append(f".{normalized}")
+    _append_scope_entries(scope_path, entries)
+    print(f"Added to {args.scope}: {', '.join(entries)}")
+    return True
+
+
 def _interactive(args: argparse.Namespace) -> None:
     print(f"ScopeScan {__version__} — authorized scope-limited assessment")
     if args.team is None:
@@ -90,13 +178,9 @@ def _interactive(args: argparse.Namespace) -> None:
     default_profile = "standard" if args.team == "blue" else "deep"
     args.active = args.team != "blue"
     args.profile = default_profile
-    args.target = input("Domain or IP: ").strip()
-    profile = input(f"Profile [{'/'.join(_PROFILES)}] ({args.profile}): ").strip().lower()
-    transport = input(f"Transport [{'/'.join(_TRANSPORTS)}] ({args.transport}): ").strip().lower()
-    if profile:
-        args.profile = profile
-    if transport:
-        args.transport = transport
+    args.target = _prompt_target()
+    args.profile = _prompt_choice("Profile", _PROFILES, args.profile)
+    args.transport = _prompt_choice("Transport", _TRANSPORTS, args.transport)
     if args.team == "blue":
         args.active = False
         comparison = input("Previous report.json for regression (optional): ").strip()
@@ -208,6 +292,7 @@ def _exec_oniux(args: argparse.Namespace) -> int:
     if args.yes:
         child_arguments.append("--yes")
     command = [oniux, "--no-private-tmp", sys.executable, str(script), *child_arguments]
+    print("Starting oniux Tor namespace (waiting up to 60s)...", flush=True)
     read_fd, write_fd = os.pipe()
     environment["SCOPE_SCAN_READY_FD"] = str(write_fd)
     process: subprocess.Popen[bytes] | None = None
@@ -296,7 +381,8 @@ def main(argv: list[str] | None = None) -> int:
         except (ScopeError, OSError, ValueError) as exc:
             parser.exit(2, f"scope-scan: {exc}\n")
 
-    if not args.target and not child_mode:
+    interactive_mode = not args.target and not child_mode
+    if interactive_mode:
         try:
             _interactive(args)
         except (EOFError, KeyboardInterrupt):
@@ -307,6 +393,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.team == "blue":
         args.active = False
     _validate_args(args, parser)
+
+    if interactive_mode:
+        try:
+            if not _ensure_interactive_scope(args):
+                print("Cancelled")
+                return 2
+        except (EOFError, KeyboardInterrupt):
+            print("\nCancelled")
+            return 2
+        except (OSError, ScopeError) as exc:
+            parser.exit(2, f"scope-scan: scope error: {exc}\n")
 
     if args.transport == "oniux" and not child_mode:
         try:
@@ -406,11 +503,23 @@ def main(argv: list[str] | None = None) -> int:
         parser.exit(2, f"scope-scan: {exc}\n")
     started_at = utc_now()
     started = time.monotonic()
-    print(f"Target: {target} | team: {args.team} | profile: {args.profile} | transport: {args.transport}")
-    print(f"Scope: {args.scope.resolve()} | workers: {args.workers}")
-    print(f"Artifacts: {output_dir}")
+    transport_label = (
+        f"{args.transport} (Tor namespace verified)"
+        if os.environ.get("SCOPE_SCAN_ONIUX_ACTIVE") == "1"
+        else args.transport
+    )
+    print(f"Target: {target} | team: {args.team} | profile: {args.profile} | transport: {transport_label}", flush=True)
+    print(f"Scope: {args.scope.resolve()} | workers: {args.workers}", flush=True)
+    print(f"Artifacts: {output_dir}", flush=True)
 
-    results = execute_phases(context, execution_plan, checkpoint, completed, initial_results)
+    results = execute_phases(
+        context,
+        execution_plan,
+        checkpoint,
+        completed,
+        initial_results,
+        max_workers=args.workers,
+    )
 
     results.sort(key=lambda item: item.name)
     counts = Counter(result.status for result in results)

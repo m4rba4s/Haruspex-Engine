@@ -71,7 +71,7 @@ The first screen selects a dedicated workflow:
 | **Blue** | Standard passive posture assessment, Detection Studio, evidence graph, confidence scoring, and optional comparison with a previous `report.json`. Active modules are excluded and `--active` is ignored. |
 | **Purple** | Full Red + Blue pipeline, with the same explicit active-check confirmation. |
 
-After team selection, enter a domain or IP, profile, and transport, then type `SCAN` to confirm. The target must already be present in `scope.txt`. Blue additionally prompts for an optional baseline report.
+After team selection, enter a domain, IP, or URL, pick a profile and transport (by number or name, with retry on typos), and type `SCAN` to confirm. If the entered target is not yet in `scope.txt`, interactive mode offers to add it (and optionally its `.subdomain` suffix) before starting. Blue additionally prompts for an optional baseline report.
 
 ## CLI use
 

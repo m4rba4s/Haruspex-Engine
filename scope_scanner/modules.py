@@ -482,7 +482,7 @@ def run_dnsx(context: ScanContext) -> ModuleResult:
     output = context.output_dir / "dnsx.json"
     command = [
         _binary(context, "dnsx"),
-        "-d",
+        "-l",
         context.target,
         "-a",
         "-aaaa",

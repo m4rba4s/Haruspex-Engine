@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import io
 import ipaddress
 import tempfile
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -150,6 +152,38 @@ class OrchestratorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             context = replace(self.context(Path(directory)), discoveries=None)
             integrate_result(context, ModuleResult(name="nmap", data={"hosts": []}))
+
+    def test_execute_phases_emits_module_names_and_heartbeat(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            context = self.context(root)
+            checkpoint = CheckpointStore(root / "checkpoint.json", context.target, context.scope)
+
+            def slow_execute(module: ScanModule, _: ScanContext) -> ModuleResult:
+                time.sleep(0.05)
+                result = ModuleResult(name=module.name)
+                result.finish("success", summary="done")
+                return result
+
+            module = ScanModule("cloud-audit", "standard", None, True, lambda _: None)
+            phases = [ExecutionPhase("enrichment", (module,))]
+            stdout = io.StringIO()
+            with (
+                patch("scope_scanner.orchestrator.execute_module", side_effect=slow_execute),
+                patch("sys.stdout", new=stdout),
+            ):
+                results = execute_phases(
+                    context,
+                    phases,
+                    checkpoint,
+                    set(),
+                    max_workers=1,
+                    heartbeat_seconds=0.01,
+                )
+            output = stdout.getvalue()
+            self.assertEqual(len(results), 1)
+            self.assertIn("Phase: enrichment (1 module(s): cloud-audit)", output)
+            self.assertIn("[running] cloud-audit", output)
 
 
 if __name__ == "__main__":

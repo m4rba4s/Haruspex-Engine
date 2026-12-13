@@ -1270,7 +1270,8 @@ class DeepCommandBuilderTests(_DeepTestCase):
             with patch("scope_scanner.modules.run_command", side_effect=fake_run_command):
                 run_dnsx(context)
         command = captured[0]
-        self.assertEqual(command[command.index("-d") + 1], "example.com")
+        self.assertEqual(command[command.index("-l") + 1], "example.com")
+        self.assertNotIn("-d", command)
         self.assertEqual(command[command.index("-o") + 1], str(root / "dnsx.json"))
         for flag in ("-a", "-aaaa", "-cname", "-mx", "-txt", "-json"):
             self.assertIn(flag, command)

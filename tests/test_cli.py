@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scope_scanner import cli
+from scope_scanner.scope import Scope, ScopeError
 
 
 class CliTests(unittest.TestCase):
@@ -61,6 +62,67 @@ class CliTests(unittest.TestCase):
                 )
             self.assertEqual(raised.exception.code, 2)
             self.assertFalse(output.exists())
+
+    def test_extract_interactive_target_handles_urls_and_rejects_bad_inputs(self) -> None:
+        self.assertEqual(cli._extract_interactive_target("https://Example.COM:8443/login"), ("domain", "example.com"))
+        self.assertEqual(cli._extract_interactive_target("example.com:443/path"), ("domain", "example.com"))
+        self.assertEqual(cli._extract_interactive_target("http://127.0.0.1:8080/api"), ("ip", "127.0.0.1"))
+        self.assertEqual(cli._extract_interactive_target("2001:0db8::1"), ("ip", "2001:db8::1"))
+        self.assertEqual(cli._extract_interactive_target("https://[2001:db8::1]:8443/"), ("ip", "2001:db8::1"))
+        for bad in ("", "https://user:pass@example.com", "https:///", "https://[::1/bad", "[::1/bad", "bad domain"):
+            with self.subTest(bad=bad), self.assertRaises(ScopeError):
+                cli._extract_interactive_target(bad)
+
+    def test_interactive_retries_typos_and_accepts_numeric_choices(self) -> None:
+        args = cli.build_parser().parse_args([])
+        answers = iter(["1", "bad domain", "https://example.com/test", "standart", "2", "bogus", "1", "n", "n"])
+        with patch("builtins.input", side_effect=lambda _="": next(answers)):
+            cli._interactive(args)
+        self.assertEqual(args.team, "red")
+        self.assertEqual(args.target, "example.com")
+        self.assertEqual(args.profile, "standard")
+        self.assertEqual(args.transport, "direct")
+        self.assertFalse(args.active)
+        self.assertFalse(args.allow_private)
+
+    def test_interactive_auto_adds_domain_and_subdomains_to_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            scope_path = Path(directory) / "scope.txt"
+            scope_path.write_text("127.0.0.1/32", encoding="utf-8")
+            answers = iter(["1", "https://lab.example.com/app", "1", "2", "n", "n", "y", "y"])
+            with (
+                patch("builtins.input", side_effect=lambda _="": next(answers)),
+                patch("scope_scanner.cli._exec_oniux", return_value=0) as execute,
+            ):
+                code = cli.main(["--scope", str(scope_path), "--output", str(Path(directory) / "reports")])
+            self.assertEqual(code, 0)
+            execute.assert_called_once()
+            loaded = Scope.load(scope_path)
+            self.assertTrue(loaded.allows("lab.example.com"))
+            self.assertTrue(loaded.allows("api.lab.example.com"))
+
+    def test_interactive_auto_adds_ip_to_missing_scope_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            scope_path = Path(directory) / "nested" / "scope.txt"
+            answers = iter(["3", "192.0.2.10", "1", "2", "n", "n", ""])
+            with (
+                patch("builtins.input", side_effect=lambda _="": next(answers)),
+                patch("scope_scanner.cli._exec_oniux", return_value=0) as execute,
+            ):
+                code = cli.main(["--scope", str(scope_path), "--output", str(Path(directory) / "reports")])
+            self.assertEqual(code, 0)
+            execute.assert_called_once()
+            self.assertTrue(Scope.load(scope_path).allows("192.0.2.10"))
+
+    def test_interactive_declining_scope_addition_cancels_cleanly(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            scope_path = Path(directory) / "scope.txt"
+            scope_path.write_text("127.0.0.1/32\n", encoding="utf-8")
+            answers = iter(["3", "outside.test", "1", "1", "n", "n", "n"])
+            with patch("builtins.input", side_effect=lambda _="": next(answers)):
+                code = cli.main(["--scope", str(scope_path), "--output", str(Path(directory) / "reports")])
+            self.assertEqual(code, 2)
+            self.assertFalse(Scope.load(scope_path).allows("outside.test"))
 
 
 if __name__ == "__main__":

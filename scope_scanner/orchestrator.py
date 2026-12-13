@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -150,31 +151,50 @@ def execute_phases(
     checkpoint: CheckpointStore,
     completed: set[str],
     initial_results: list[dict[str, Any]] | None = None,
+    *,
+    max_workers: int = 4,
+    heartbeat_seconds: float = 30.0,
 ) -> list[ModuleResult]:
     if context.discoveries is None:
         raise ValueError("execute_phases requires a DiscoveryStore in the scan context")
     results = [ModuleResult(**payload) for payload in (initial_results or [])]
+    worker_limit = max(1, min(4, max_workers))
+    heartbeat = max(0.01, heartbeat_seconds)
     for phase in phases:
         pending = [module for module in phase.modules if module.name not in completed]
         if not pending:
             continue
-        print(f"Phase: {phase.name} ({len(pending)} module(s))")
-        executor = concurrent.futures.ThreadPoolExecutor(max_workers=min(4, max(1, len(pending))))
+        names = ", ".join(module.name for module in pending)
+        print(f"Phase: {phase.name} ({len(pending)} module(s): {names})", flush=True)
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=min(worker_limit, len(pending)))
         futures = {}
         try:
+            phase_started = time.monotonic()
             futures = {executor.submit(execute_module, module, context): module for module in pending}
-            for future in concurrent.futures.as_completed(futures):
-                module = futures[future]
-                try:
-                    result = future.result()
-                except Exception as exc:
-                    print(f"scope-scan: internal module failure in {module.name}: {exc}")
-                    raise SystemExit(1) from exc
-                integrate_result(context, result)
-                results.append(result)
-                completed.add(module.name)
-                checkpoint.save(completed, [item.to_dict() for item in results], context.discoveries)
-                print(f"[{result.status:7}] {result.name:14} {result.summary or result.error or ''}")
+            remaining = set(futures)
+            while remaining:
+                done, remaining = concurrent.futures.wait(
+                    remaining,
+                    timeout=heartbeat,
+                    return_when=concurrent.futures.FIRST_COMPLETED,
+                )
+                if not done:
+                    elapsed = int(time.monotonic() - phase_started)
+                    running = ", ".join(sorted(futures[item].name for item in remaining))
+                    print(f"[running] {running} ({elapsed}s elapsed)", flush=True)
+                    continue
+                for future in done:
+                    module = futures[future]
+                    try:
+                        result = future.result()
+                    except Exception as exc:
+                        print(f"scope-scan: internal module failure in {module.name}: {exc}", flush=True)
+                        raise SystemExit(1) from exc
+                    integrate_result(context, result)
+                    results.append(result)
+                    completed.add(module.name)
+                    checkpoint.save(completed, [item.to_dict() for item in results], context.discoveries)
+                    print(f"[{result.status:7}] {result.name:14} {result.summary or result.error or ''}", flush=True)
         except BaseException:
             terminate_active_processes()
             for future in futures:
