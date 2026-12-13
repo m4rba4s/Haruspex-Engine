@@ -7,6 +7,7 @@ from typing import Any
 
 from .apt_simulation import run_apt_simulation
 from .checkpoint import CheckpointStore
+from .findings import collect_findings, format_live_findings, sanitize_terminal_text
 from .models import ModuleResult
 from .modules import ScanContext, ScanModule, available_modules, execute_module, profile_allows
 from .network_assessment import run_network_assessment
@@ -145,6 +146,85 @@ def _integrate_nmap_services(context: ScanContext, data: dict[str, Any]) -> None
             context.discoveries.add("url", f"{scheme}://{context.target}:{number}/", "nmap", service=service)
 
 
+_STATUS_COLORS: dict[str, str] = {
+    "success": "\x1b[32m",
+    "error": "\x1b[31m",
+    "timeout": "\x1b[31m",
+    "skipped": "\x1b[33m",
+}
+_ANSI_RESET = "\x1b[0m"
+
+
+def _progress_bar(completed_count: int, total: int, width: int = 10) -> str:
+    safe_total = max(1, total)
+    clamped = max(0, min(completed_count, safe_total))
+    filled = round((clamped / safe_total) * width)
+    percent = int((clamped / safe_total) * 100)
+    return f"[{'#' * filled}{'-' * (width - filled)}] {clamped}/{safe_total} ({percent}%)"
+
+
+def _status_badge(status: str, use_color: bool) -> str:
+    padded = f"{status:7}"
+    if not use_color:
+        return f"[{padded}]"
+    color = _STATUS_COLORS.get(status, "")
+    return f"[{color}{padded}{_ANSI_RESET}]" if color else f"[{padded}]"
+
+
+def _module_highlights(result: ModuleResult) -> list[str]:
+    if result.status != "success" or not isinstance(result.data, dict):
+        return []
+    lines: list[str] = []
+    if result.name == "dns":
+        addresses = [sanitize_terminal_text(item, 64) for item in result.data.get("addresses", []) if item]
+        if addresses:
+            lines.append(f"    -> resolved: {', '.join(addresses[:6])}")
+    elif result.name == "nmap":
+        ports: list[str] = []
+        for host in result.data.get("hosts", []):
+            if not isinstance(host, dict):
+                continue
+            for entry in host.get("open_ports", []):
+                if not isinstance(entry, dict):
+                    continue
+                port = entry.get("port")
+                protocol = sanitize_terminal_text(entry.get("protocol") or "tcp", 12)
+                raw_service = entry.get("service")
+                service = raw_service if isinstance(raw_service, dict) else {}
+                svc_name = sanitize_terminal_text(service.get("name") or "", 32)
+                product = sanitize_terminal_text(service.get("product") or "", 40)
+                detail = f"{svc_name} {product}".strip() if (svc_name or product) else ""
+                ports.append(f"{port}/{protocol} ({detail})" if detail else f"{port}/{protocol}")
+        if ports:
+            preview = ", ".join(ports[:10])
+            suffix = f" (+{len(ports) - 10} more)" if len(ports) > 10 else ""
+            lines.append(f"    -> open ports: {preview}{suffix}")
+    elif result.name == "tls":
+        protocol = sanitize_terminal_text(result.data.get("protocol") or "", 32)
+        cipher_raw = result.data.get("cipher")
+        cipher_name = cipher_raw[0] if isinstance(cipher_raw, (list, tuple)) and cipher_raw else ""
+        cipher = sanitize_terminal_text(cipher_name, 64)
+        if protocol or cipher:
+            lines.append(f"    -> tls: {' | '.join(part for part in (protocol, cipher) if part)}")
+    elif result.name == "cloud-audit":
+        hits = [
+            item
+            for item in result.data.get("targets", [])
+            if isinstance(item, dict) and item.get("classification") in {"public_listing", "exists_private"}
+        ]
+        if hits:
+            public_hits = [item for item in hits if item.get("classification") == "public_listing"]
+            shown = (public_hits or hits)[:3]
+            formatted = ", ".join(
+                f"{sanitize_terminal_text(item.get('url'), 90)} "
+                f"({sanitize_terminal_text(item.get('classification'), 24)})"
+                for item in shown
+            )
+            suffix = f" (+{len(hits) - len(shown)} more)" if len(hits) > len(shown) else ""
+            lines.append(f"    -> buckets: {formatted}{suffix}")
+    return lines
+
+
 def execute_phases(
     context: ScanContext,
     phases: list[ExecutionPhase],
@@ -153,19 +233,27 @@ def execute_phases(
     initial_results: list[dict[str, Any]] | None = None,
     *,
     max_workers: int = 4,
-    heartbeat_seconds: float = 30.0,
+    heartbeat_seconds: float = 15.0,
+    use_color: bool = False,
 ) -> list[ModuleResult]:
     if context.discoveries is None:
         raise ValueError("execute_phases requires a DiscoveryStore in the scan context")
     results = [ModuleResult(**payload) for payload in (initial_results or [])]
     worker_limit = max(1, min(4, max_workers))
     heartbeat = max(0.01, heartbeat_seconds)
+    planned_modules = [module.name for phase in phases for module in phase.modules]
+    total_modules = max(1, len(planned_modules))
+    done_count = sum(1 for name in planned_modules if name in completed)
     for phase in phases:
         pending = [module for module in phase.modules if module.name not in completed]
         if not pending:
             continue
         names = ", ".join(module.name for module in pending)
-        print(f"Phase: {phase.name} ({len(pending)} module(s): {names})", flush=True)
+        pct = int((done_count / total_modules) * 100)
+        print(
+            f"Phase: {phase.name} ({len(pending)} module(s): {names}) [{done_count}/{total_modules} | {pct}%]",
+            flush=True,
+        )
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=min(worker_limit, len(pending)))
         futures = {}
         try:
@@ -181,7 +269,11 @@ def execute_phases(
                 if not done:
                     elapsed = int(time.monotonic() - phase_started)
                     running = ", ".join(sorted(futures[item].name for item in remaining))
-                    print(f"[running] {running} ({elapsed}s elapsed)", flush=True)
+                    pct_now = int((done_count / total_modules) * 100)
+                    print(
+                        f"[running] {running} ({elapsed}s elapsed | {done_count}/{total_modules} done, {pct_now}%)",
+                        flush=True,
+                    )
                     continue
                 for future in done:
                     module = futures[future]
@@ -193,8 +285,18 @@ def execute_phases(
                     integrate_result(context, result)
                     results.append(result)
                     completed.add(module.name)
+                    done_count = min(total_modules, done_count + 1)
                     checkpoint.save(completed, [item.to_dict() for item in results], context.discoveries)
-                    print(f"[{result.status:7}] {result.name:14} {result.summary or result.error or ''}", flush=True)
+                    progress = _progress_bar(done_count, total_modules)
+                    badge = _status_badge(result.status, use_color)
+                    duration = f" ({result.duration_seconds:.1f}s)" if result.duration_seconds else ""
+                    detail = sanitize_terminal_text(result.summary or result.error or "", 240)
+                    print(f"{progress} {badge} {result.name:14}{duration} {detail}", flush=True)
+                    for highlight in _module_highlights(result):
+                        print(highlight, flush=True)
+                    live_hits = collect_findings([result.to_dict()], active=context.active, limit=None)
+                    for alert in format_live_findings(live_hits, use_color=use_color):
+                        print(alert, flush=True)
         except BaseException:
             terminate_active_processes()
             for future in futures:

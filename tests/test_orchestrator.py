@@ -13,7 +13,15 @@ from scope_scanner.checkpoint import CheckpointStore
 from scope_scanner.discovery import DiscoveryStore
 from scope_scanner.models import ModuleResult
 from scope_scanner.modules import ScanContext, ScanModule
-from scope_scanner.orchestrator import ExecutionPhase, build_execution_plan, execute_phases, integrate_result
+from scope_scanner.orchestrator import (
+    ExecutionPhase,
+    _module_highlights,
+    _progress_bar,
+    _status_badge,
+    build_execution_plan,
+    execute_phases,
+    integrate_result,
+)
 from scope_scanner.scope import Scope
 
 
@@ -184,6 +192,51 @@ class OrchestratorTests(unittest.TestCase):
             self.assertEqual(len(results), 1)
             self.assertIn("Phase: enrichment (1 module(s): cloud-audit)", output)
             self.assertIn("[running] cloud-audit", output)
+            self.assertIn("[##########] 1/1 (100%)", output)
+
+    def test_progress_bar_status_badge_and_module_highlights(self) -> None:
+        self.assertEqual(_progress_bar(1, 2), "[#####-----] 1/2 (50%)")
+        self.assertIn("\x1b[32m", _status_badge("success", use_color=True))
+        self.assertEqual(_status_badge("success", use_color=False), "[success]")
+
+        dns_result = ModuleResult(name="dns", status="success", data={"addresses": ["192.0.2.1"]})
+        self.assertIn("192.0.2.1", "\n".join(_module_highlights(dns_result)))
+
+        nmap_result = ModuleResult(
+            name="nmap",
+            status="success",
+            data={
+                "hosts": [
+                    {
+                        "open_ports": [
+                            {"port": 21, "protocol": "tcp", "service": {"name": "ftp", "product": "Pure-FTPd"}},
+                            {"port": 443, "protocol": "tcp", "service": {"name": "https"}},
+                        ]
+                    }
+                ]
+            },
+        )
+        nmap_lines = "\n".join(_module_highlights(nmap_result))
+        self.assertIn("21/tcp (ftp Pure-FTPd)", nmap_lines)
+        self.assertIn("443/tcp (https)", nmap_lines)
+
+        tls_result = ModuleResult(
+            name="tls",
+            status="success",
+            data={"protocol": "TLSv1.3", "cipher": ["TLS_AES_256_GCM_SHA384", "TLSv1.3", 256]},
+        )
+        self.assertIn("TLSv1.3 | TLS_AES_256_GCM_SHA384", "\n".join(_module_highlights(tls_result)))
+
+        cloud_result = ModuleResult(
+            name="cloud-audit",
+            status="success",
+            data={
+                "targets": [
+                    {"url": "https://demo.s3.amazonaws.com/", "classification": "public_listing"},
+                ]
+            },
+        )
+        self.assertIn("demo.s3.amazonaws.com", "\n".join(_module_highlights(cloud_result)))
 
 
 if __name__ == "__main__":

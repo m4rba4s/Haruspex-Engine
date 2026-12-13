@@ -10,6 +10,7 @@ import shutil
 import subprocess  # nosec B404
 import sys
 import time
+import webbrowser
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,7 +22,13 @@ from .analysis import generate_analysis
 from .checkpoint import CheckpointStore
 from .discovery import DiscoveryStore
 from .endpoint import require_approved_addresses, resolve_endpoint
-from .findings import collect_findings, format_terminal_findings, summarize_findings
+from .findings import (
+    collect_findings,
+    format_terminal_findings,
+    format_top_findings_spotlight,
+    sanitize_terminal_text,
+    summarize_findings,
+)
 from .models import utc_now
 from .modules import ScanContext
 from .orchestrator import build_execution_plan, execute_phases, filter_execution_plan
@@ -343,6 +350,90 @@ def _load_json_report(path: Path) -> dict[str, Any]:
     return document
 
 
+def _format_ports_and_discoveries(
+    result_payloads: list[dict[str, Any]],
+    discoveries: list[dict[str, Any]],
+) -> str:
+    lines: list[str] = []
+    ports: list[str] = []
+    for result in result_payloads:
+        if result.get("name") != "nmap" or not isinstance(result.get("data"), dict):
+            continue
+        for host in result["data"].get("hosts", []):
+            if not isinstance(host, dict):
+                continue
+            for entry in host.get("open_ports", []):
+                if not isinstance(entry, dict):
+                    continue
+                port = entry.get("port")
+                protocol = sanitize_terminal_text(entry.get("protocol") or "tcp", 12)
+                raw_service = entry.get("service")
+                service = raw_service if isinstance(raw_service, dict) else {}
+                svc_name = sanitize_terminal_text(service.get("name") or "unknown", 32)
+                product = sanitize_terminal_text(service.get("product") or "", 48)
+                version = sanitize_terminal_text(service.get("version") or "", 32)
+                extra = " ".join(part for part in (product, version) if part)
+                ports.append(f"  - {port}/{protocol}: {svc_name}" + (f" ({extra})" if extra else ""))
+    if ports:
+        lines.append(f"Open TCP ports ({len(ports)}):")
+        lines.extend(ports[:40])
+    else:
+        lines.append("Open TCP ports: none parsed")
+
+    grouped: dict[str, list[str]] = {}
+    for item in discoveries:
+        if not isinstance(item, dict):
+            continue
+        kind = sanitize_terminal_text(item.get("kind") or "other", 24)
+        value = sanitize_terminal_text(item.get("value") or "", 140)
+        if value:
+            grouped.setdefault(kind, []).append(value)
+    if grouped:
+        lines.append("Discoveries:")
+        for kind in sorted(grouped):
+            values = list(dict.fromkeys(grouped[kind]))
+            preview = ", ".join(values[:12])
+            suffix = f" (+{len(values) - 12} more)" if len(values) > 12 else ""
+            lines.append(f"  - {kind} ({len(values)}): {preview}{suffix}")
+    else:
+        lines.append("Discoveries: none")
+    return "\n".join(lines)
+
+
+def _operator_post_scan_menu(
+    findings: list[dict[str, Any]],
+    result_payloads: list[dict[str, Any]],
+    discoveries: list[dict[str, Any]],
+    html_path: Path,
+    *,
+    use_color: bool,
+) -> None:
+    while True:
+        try:
+            choice = (
+                input(
+                    "\nOperator menu: [1] Juiciest findings & fixes  "
+                    "[2] Open ports & discoveries  [3] Open HTML report  [q] Exit (q): "
+                )
+                .strip()
+                .lower()
+            )
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if not choice or choice in {"q", "quit", "exit"}:
+            return
+        if choice == "1":
+            print(format_top_findings_spotlight(findings, use_color=use_color, limit=15), flush=True)
+        elif choice == "2":
+            print(_format_ports_and_discoveries(result_payloads, discoveries), flush=True)
+        elif choice == "3":
+            opened = webbrowser.open(html_path.as_uri())
+            print(f"Opened {html_path}" if opened else f"Open manually: {html_path}", flush=True)
+        else:
+            print("Invalid choice. Enter 1, 2, 3, or q.", flush=True)
+
+
 def _safe_target_name(target: str) -> str:
     return "".join(character if character.isalnum() or character in ".-_" else "_" for character in target)
 
@@ -525,6 +616,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.exit(2, f"scope-scan: {exc}\n")
     started_at = utc_now()
     started = time.monotonic()
+    use_color = not args.no_color and sys.stdout.isatty() and "NO_COLOR" not in os.environ
     transport_label = (
         f"{args.transport} (Tor namespace verified)"
         if os.environ.get("SCOPE_SCAN_ONIUX_ACTIVE") == "1"
@@ -541,6 +633,7 @@ def main(argv: list[str] | None = None) -> int:
         completed,
         initial_results,
         max_workers=args.workers,
+        use_color=use_color,
     )
 
     results.sort(key=lambda item: item.name)
@@ -561,7 +654,7 @@ def main(argv: list[str] | None = None) -> int:
     all_findings = collect_findings(result_payloads, active=args.active, limit=None)
     prioritized_findings = all_findings[: args.findings_limit]
     finding_counts = summarize_findings(all_findings)
-    use_color = not args.no_color and sys.stdout.isatty() and "NO_COLOR" not in os.environ
+    duration_seconds = round(time.monotonic() - started, 3)
     report = {
         "metadata": {
             "tool": "ScopeScan",
@@ -570,7 +663,7 @@ def main(argv: list[str] | None = None) -> int:
             "target_kind": target_kind,
             "started_at": started_at,
             "finished_at": finished_at,
-            "duration_seconds": round(time.monotonic() - started, 3),
+            "duration_seconds": duration_seconds,
             "profile": args.profile,
             "team": args.team,
             "transport": args.transport,
@@ -624,9 +717,29 @@ def main(argv: list[str] | None = None) -> int:
         regression_paths = write_regression_report(comparison, output_dir)
         generated_files.update({f"regression_{key}": path.name for key, path in regression_paths.items()})
     paths = write_reports(report, output_dir)
-    print(format_terminal_findings(prioritized_findings, use_color=use_color))
-    print(f"JSON report: {paths['json']}")
-    print(f"HTML report: {paths['html']}")
+    print(
+        f"\nScan complete in {duration_seconds:.1f}s | "
+        f"modules: success={counts.get('success', 0)}, error={counts.get('error', 0)}, "
+        f"timeout={counts.get('timeout', 0)}, skipped={counts.get('skipped', 0)} | "
+        f"findings: {len(all_findings)}",
+        flush=True,
+    )
+    if all_findings:
+        print(
+            format_top_findings_spotlight(all_findings, use_color=use_color, limit=min(5, args.findings_limit)),
+            flush=True,
+        )
+    print(format_terminal_findings(prioritized_findings, use_color=use_color), flush=True)
+    print(f"JSON report: {paths['json']}", flush=True)
+    print(f"HTML report: {paths['html']}", flush=True)
+    if not args.yes and sys.stdin.isatty():
+        _operator_post_scan_menu(
+            all_findings,
+            result_payloads,
+            discovery_snapshot,
+            paths["html"],
+            use_color=use_color,
+        )
     return 1 if counts.get("error") or counts.get("timeout") else 0
 
 

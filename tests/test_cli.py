@@ -138,6 +138,7 @@ class CliTests(unittest.TestCase):
             answers = iter(["SCAN", "n"])
             with (
                 patch("builtins.input", side_effect=lambda _="": next(answers)),
+                patch("scope_scanner.cli.sys.stdin.isatty", return_value=False),
                 patch("scope_scanner.cli.WordlistManager.is_cached", return_value=False),
                 patch("scope_scanner.cli.build_execution_plan", side_effect=fake_plan),
             ):
@@ -158,6 +159,51 @@ class CliTests(unittest.TestCase):
                 )
             self.assertEqual(code, 0)
             self.assertEqual(captured, [False])
+
+    def test_operator_post_scan_menu_and_discovery_summary(self) -> None:
+        findings = [
+            {
+                "severity": "high",
+                "title": "Exposed admin console",
+                "source": "nuclei-https",
+                "evidence": "HTTP 200 /admin",
+                "recommendation": "Restrict access",
+                "category": "authentication",
+            }
+        ]
+        results = [
+            {
+                "name": "nmap",
+                "data": {
+                    "hosts": [
+                        {
+                            "open_ports": [
+                                {
+                                    "port": 21,
+                                    "protocol": "tcp",
+                                    "service": {"name": "ftp", "product": "Pure-FTPd", "version": "1.0"},
+                                }
+                            ]
+                        }
+                    ]
+                },
+            }
+        ]
+        discoveries = [{"kind": "url", "value": "https://example.com/"}]
+        summary = cli._format_ports_and_discoveries(results, discoveries)
+        self.assertIn("21/tcp: ftp (Pure-FTPd 1.0)", summary)
+        self.assertIn("https://example.com/", summary)
+
+        with tempfile.TemporaryDirectory() as directory:
+            html_path = Path(directory) / "report.html"
+            html_path.write_text("<html></html>", encoding="utf-8")
+            answers = iter(["1", "2", "3", "bogus", "q"])
+            with (
+                patch("builtins.input", side_effect=lambda _="": next(answers)),
+                patch("scope_scanner.cli.webbrowser.open", return_value=True) as open_browser,
+            ):
+                cli._operator_post_scan_menu(findings, results, discoveries, html_path, use_color=False)
+            open_browser.assert_called_once_with(html_path.as_uri())
 
 
 if __name__ == "__main__":

@@ -28,7 +28,10 @@ from typing import Any
 __all__ = [
     "SEVERITIES",
     "collect_findings",
+    "format_live_findings",
     "format_terminal_findings",
+    "format_top_findings_spotlight",
+    "sanitize_terminal_text",
     "summarize_findings",
 ]
 
@@ -1009,6 +1012,115 @@ def summarize_findings(findings: list[dict[str, Any]]) -> dict[str, int]:
     return counts
 
 
+_ANSI_SEVERITY_COLORS: dict[str, str] = {
+    "critical": "\x1b[1;31m",
+    "high": "\x1b[31m",
+    "medium": "\x1b[33m",
+    "low": "\x1b[34m",
+    "info": "\x1b[36m",
+}
+_ANSI_RESET = "\x1b[0m"
+
+
+def sanitize_terminal_text(value: Any, max_length: int = 300) -> str:
+    """Return *value* stripped of terminal escape sequences and control characters."""
+
+    return _sanitize_text(value, max_length)
+
+
+def _severity_badge(severity: str, use_color: bool) -> str:
+    label = severity.upper()
+    if not use_color:
+        return label
+    return f"{_ANSI_SEVERITY_COLORS.get(severity, _ANSI_SEVERITY_COLORS['info'])}{label}{_ANSI_RESET}"
+
+
+def _spotlight_sort_key(finding: dict[str, Any]) -> tuple[int, int, str, str]:
+    severity = str(finding.get("severity") or "info").strip().lower()
+    category = str(finding.get("category") or "").strip().lower()
+    is_header = 1 if category == "security-header" else 0
+    return (
+        _SEVERITY_RANK.get(severity, len(SEVERITIES)),
+        is_header,
+        str(finding.get("source") or ""),
+        str(finding.get("title") or ""),
+    )
+
+
+def format_live_findings(
+    findings: list[dict[str, Any]],
+    use_color: bool = True,
+    max_items: int = 3,
+) -> list[str]:
+    """Return compact real-time alert lines for the juiciest hits from a module."""
+
+    valid = [item for item in findings if isinstance(item, dict)]
+    if not valid:
+        return []
+    ordered = sorted(valid, key=_spotlight_sort_key)
+    juicy = [
+        item
+        for item in ordered
+        if str(item.get("severity") or "").lower() in {"critical", "high", "medium"}
+        or str(item.get("category") or "").lower() != "security-header"
+    ]
+    lines: list[str] = []
+    if juicy:
+        for item in juicy[:max_items]:
+            severity = _sanitize_text(item.get("severity"), 20).lower() or "info"
+            title = _sanitize_text(item.get("title"), 160) or "Untitled finding"
+            evidence = _sanitize_text(item.get("evidence"), 160)
+            badge = _severity_badge(severity, use_color)
+            lines.append(f"    >>> [{badge}] {title}")
+            if evidence:
+                lines.append(f"        {evidence}")
+        remaining = len(valid) - min(len(juicy), max_items)
+        if remaining > 0:
+            lines.append(f"    >>> (+{remaining} more finding(s) from this module)")
+        return lines
+
+    counts = summarize_findings(valid)
+    nonzero = ", ".join(f"{name}={counts[name]}" for name in SEVERITIES if counts[name])
+    top_title = _sanitize_text(ordered[0].get("title"), 140) or "Untitled finding"
+    lines.append(f"    >>> +{len(valid)} finding(s) ({nonzero}) — top: {top_title}")
+    return lines
+
+
+def format_top_findings_spotlight(
+    findings: list[dict[str, Any]],
+    use_color: bool = True,
+    limit: int = 5,
+) -> str:
+    """Render the highest-impact findings with concrete remediation guidance."""
+
+    valid = [item for item in findings if isinstance(item, dict)]
+    if not valid:
+        return "Top findings: none"
+    ordered = sorted(valid, key=_spotlight_sort_key)
+    shown = ordered[: max(1, limit)]
+    counts = summarize_findings(valid)
+    urgent = counts["critical"] + counts["high"] + counts["medium"]
+    title_line = (
+        f"Top {len(shown)} juiciest finding(s) ({urgent} critical/high/medium of {len(valid)} total):"
+        if urgent
+        else f"Top {len(shown)} finding(s) ({len(valid)} total; no critical/high/medium):"
+    )
+    lines = [title_line]
+    for index, item in enumerate(shown, 1):
+        severity = _sanitize_text(item.get("severity"), 20).lower() or "info"
+        title = _sanitize_text(item.get("title"), 200) or "Untitled finding"
+        source = _sanitize_text(item.get("source"), 60) or "unknown"
+        evidence = _sanitize_text(item.get("evidence"), 320)
+        recommendation = _sanitize_text(item.get("recommendation"), 320)
+        badge = _severity_badge(severity, use_color)
+        lines.append(f"  {index}. [{badge}] {title} [{source}]")
+        if evidence:
+            lines.append(f"     Evidence: {evidence}")
+        if recommendation:
+            lines.append(f"     Fix:      {recommendation}")
+    return "\n".join(lines)
+
+
 def format_terminal_findings(findings: list[dict[str, Any]], use_color: bool = True) -> str:
     """Render findings as a concise terminal block.
 
@@ -1019,15 +1131,6 @@ def format_terminal_findings(findings: list[dict[str, Any]], use_color: bool = T
 
     if not findings:
         return "No prioritized findings"
-
-    colors = {
-        "critical": "\x1b[1;31m",
-        "high": "\x1b[31m",
-        "medium": "\x1b[33m",
-        "low": "\x1b[34m",
-        "info": "\x1b[36m",
-    }
-    reset = "\x1b[0m"
 
     counts = summarize_findings(findings)
     breakdown = ", ".join(f"{severity}={counts[severity]}" for severity in SEVERITIES)
@@ -1041,9 +1144,7 @@ def format_terminal_findings(findings: list[dict[str, Any]], use_color: bool = T
         title = _sanitize_text(finding.get("title"), 200) or "Untitled finding"
         source = _sanitize_text(finding.get("source"), 60) or "unknown"
         evidence = _sanitize_text(finding.get("evidence"), 600)
-        label = severity.upper()
-        if use_color:
-            label = f"{colors.get(severity, colors['info'])}{label}{reset}"
+        label = _severity_badge(severity, use_color)
         lines.append(f"  {label}  {title}  [{source}]")
         if evidence:
             lines.append(f"      {evidence}")
